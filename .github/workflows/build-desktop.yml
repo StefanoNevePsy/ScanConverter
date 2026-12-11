@@ -111,10 +111,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
-          name: ScanConverter 0.1.${{ github.run_number }}
+          name: "ScanConverter 0.1.${{ github.run_number }}${{ github.ref_name != 'claude/optimistic-lamport-jdae2h' && format(' — prova {0}', github.ref_name) || '' }}"
           target_commitish: ${{ github.sha }}
-          prerelease: false
-          make_latest: true
+          # Le build di branch sperimentali restano «pre-release»: l'app installata
+          # chiede solo l'ultima release stabile, quindi non vi si aggiorna da sola.
+          prerelease: ${{ github.ref_name != 'claude/optimistic-lamport-jdae2h' }}
+          make_latest: ${{ github.ref_name == 'claude/optimistic-lamport-jdae2h' }}
           files: |
             release/*.dmg
             release/*.zip
