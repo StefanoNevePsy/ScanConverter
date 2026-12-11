@@ -6,6 +6,7 @@
 */
 
 import { ENGINES, PHASES, PHASE_DEFAULTS, normalizeEngine } from './phases.js';
+import { defaultLocalRuntime, llamacppIdFor } from './llamacpp.js';
 
 const KEYS = {
   nvidia: 'sc.nvidiaApiKey',
@@ -30,6 +31,8 @@ const KEYS = {
   paddleToken: 'sc.paddleToken',
   paddleLocalEndpoint: 'sc.paddleLocalEndpoint',
   paddleOllamaModel: 'sc.paddleOllamaModel',
+  paddleLlamaModel: 'sc.paddleLlamaModel',
+  localRuntime: 'sc.localRuntime',
   paddleLayout: 'sc.paddleLayout',
   docContext: 'sc.docContext',
   sourceLang: 'sc.sourceLang',
@@ -100,6 +103,11 @@ export const DEFAULTS = {
   paddleLocalEndpoint: 'http://localhost:8001/layout-parsing',
   // Modello di visione su Ollama per la modalità «ollama».
   paddleOllamaModel: 'hf.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF',
+  // Lettore di llama.cpp (id del catalogo) per la modalità «llamacpp».
+  paddleLlamaModel: 'paddleocr-vl-1.8',
+  // Runtime dei modelli locali: 'llamacpp' (Mac, nell'app) o 'ollama'. Il
+  // valore reale si ricava da defaultLocalRuntime() se non è mai stato scelto.
+  localRuntime: '',
   // Analisi dell'impaginazione (PP-DocLayoutV3 nell'app) prima della lettura.
   paddleLayout: true,
   // Traduzione (fase separata, mai in sovrascrittura dell'originale).
@@ -277,6 +285,10 @@ export function loadSettings() {
     // La vecchia versione comunitaria (MedAIBase) non passa le immagini al
     // modello su Ollama, e la 1.6 ufficiale è superata dalla 1.8: chi aveva
     // una delle due passa alla versione ufficiale attuale.
+    paddleLlamaModel: llamacppIdFor(read(KEYS.paddleLlamaModel, '')) || DEFAULTS.paddleLlamaModel,
+    localRuntime: ['llamacpp', 'ollama'].includes(read(KEYS.localRuntime, ''))
+      ? read(KEYS.localRuntime, '')
+      : defaultLocalRuntime(),
     paddleOllamaModel: /^(MedAIBase\/PaddleOCR-VL|hf\.co\/PaddlePaddle\/PaddleOCR-VL-1\.6-GGUF)/i
       .test(read(KEYS.paddleOllamaModel, ''))
       ? DEFAULTS.paddleOllamaModel
@@ -408,6 +420,8 @@ export function saveSettings(s) {
   write(KEYS.localEndpoint, s.localEndpoint?.trim() || DEFAULTS.localEndpoint);
   write(KEYS.localOcrEndpoint, s.localOcrEndpoint?.trim() || DEFAULTS.localOcrEndpoint);
   write(KEYS.paddleMode, ['local', 'ollama', 'llamacpp'].includes(s.paddleMode) ? s.paddleMode : 'online');
+  write(KEYS.paddleLlamaModel, llamacppIdFor(s.paddleLlamaModel) || DEFAULTS.paddleLlamaModel);
+  write(KEYS.localRuntime, ['llamacpp', 'ollama'].includes(s.localRuntime) ? s.localRuntime : '');
   write(KEYS.paddleOllamaModel, s.paddleOllamaModel?.trim() || DEFAULTS.paddleOllamaModel);
   write(KEYS.paddleLayout, s.paddleLayout === false ? '0' : '1');
   write(KEYS.paddleUrl, s.paddleUrl?.trim() || '');

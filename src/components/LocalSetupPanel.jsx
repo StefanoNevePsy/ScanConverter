@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import OllamaModels from './OllamaModels.jsx';
+import LlamacppModels from './LlamacppModels.jsx';
+import { llamacppActive, llamacppBridge } from '../lib/llamacpp.js';
 import {
   COMPONENTS,
   buildCommand,
@@ -24,7 +26,7 @@ import {
   comando, poi la verifica.
 */
 
-export default function LocalSetupPanel({ localEndpoint, localOcrEndpoint, onApplySetup, onUseModel }) {
+export default function LocalSetupPanel({ localRuntime, onRuntime, localEndpoint, localOcrEndpoint, onApplySetup, onUseModel }) {
   const platform = detectPlatform();
   const [root, setRoot] = useState(() => suggestedRoot(platform));
   const [picked, setPicked] = useState(() => COMPONENTS.filter((c) => c.default).map((c) => c.id));
@@ -90,8 +92,35 @@ export default function LocalSetupPanel({ localEndpoint, localOcrEndpoint, onApp
   const toggle = (id) =>
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
+  // Sul Mac, nell'app, i modelli girano con llama.cpp: niente Ollama da installare.
+  const bridge0 = llamacppBridge();
+  const macCapable = Boolean(bridge0) && bridge0.platform === 'darwin';
+  if (macCapable && llamacppActive({ localRuntime })) {
+    return (
+      <div className="flex flex-col gap-4">
+        <LlamacppModels onUse={onUseModel} />
+        <button
+          type="button"
+          onClick={() => onRuntime?.('ollama')}
+          className="self-start rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-ink transition-colors"
+        >
+          Usa Ollama invece
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
+      {macCapable && (
+        <button
+          type="button"
+          onClick={() => onRuntime?.('llamacpp')}
+          className="self-start rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-ink transition-colors"
+        >
+          Usa llama.cpp (consigliato sul Mac)
+        </button>
+      )}
       <p className="text-xs leading-relaxed text-faint">
         L’app non può installare programmi da sé: gira in una finestra del browser. Quello che
         può fare è preparare il comando esatto — con il percorso che scegli qui già dentro — e

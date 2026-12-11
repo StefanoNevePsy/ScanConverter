@@ -16,6 +16,7 @@ import { nvidiaChat, buildTypstUser } from './nvidia.js';
 import { geminiGenerate, SYSTEM_PROMPT, unwrapCodeBlock } from './gemini.js';
 import { localChat, DEFAULT_LOCAL_ENDPOINT, DEFAULT_LOCAL_MODEL } from './local.js';
 import { phaseConfig } from './phases.js';
+import { resolveLocalTarget } from './llamacpp.js';
 import { appleChat } from './apple.js';
 
 /**
@@ -95,9 +96,10 @@ export async function engineChat({
   }
 
   if (chosen === 'local') {
+    const target = await resolveLocalTarget({ settings, model: resolved });
     return localChat({
-      endpoint: settings.localEndpoint?.trim() || DEFAULT_LOCAL_ENDPOINT,
-      model: resolved,
+      endpoint: target.endpoint || DEFAULT_LOCAL_ENDPOINT,
+      model: target.model,
       system,
       user,
       temperature,
@@ -153,9 +155,13 @@ export async function toTypstLocal({
   signal,
 }) {
   if (!rawText?.trim()) throw new Error('Nessun testo da formattare.');
-  const text = await localChat({
-    endpoint: settings.localEndpoint?.trim() || DEFAULT_LOCAL_ENDPOINT,
+  const target = await resolveLocalTarget({
+    settings,
     model: phaseConfig(settings, 'typst').model || DEFAULT_LOCAL_MODEL,
+  });
+  const text = await localChat({
+    endpoint: target.endpoint || DEFAULT_LOCAL_ENDPOINT,
+    model: target.model,
     system: SYSTEM_PROMPT,
     user: buildTypstUser({
       rawText,

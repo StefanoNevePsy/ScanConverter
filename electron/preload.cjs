@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('scanConverterDesktop', Object.freeze({
   isDesktop: true,
+  platform: process.platform,
+  arch: process.arch,
   capabilities: () => ipcRenderer.invoke('desktop:capabilities'),
   localSetup: () => ipcRenderer.invoke('desktop:local-setup'),
   chooseFolder: () => ipcRenderer.invoke('desktop:choose-folder'),
@@ -17,6 +19,9 @@ contextBridge.exposeInMainWorld('scanConverterDesktop', Object.freeze({
     return () => ipcRenderer.removeListener('desktop:paddle:log', listener);
   },
   llamacppStatus: () => ipcRenderer.invoke('desktop:llamacpp:status'),
+  llamacppCatalogStatus: () => ipcRenderer.invoke('desktop:llamacpp:catalog-status'),
+  llamacppDownload: (request) => ipcRenderer.invoke('desktop:llamacpp:download', request),
+  llamacppDelete: (request) => ipcRenderer.invoke('desktop:llamacpp:delete', request),
   llamacppEnsure: (request) => ipcRenderer.invoke('desktop:llamacpp:ensure', request),
   llamacppRemove: () => ipcRenderer.invoke('desktop:llamacpp:remove'),
   onLlamacppProgress: (callback) => {

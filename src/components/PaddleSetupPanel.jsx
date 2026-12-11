@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildCommand, chooseFolder, detectPlatform, probe, readLocalSetup, suggestedRoot } from '../lib/localSetup.js';
 import { paddleHealthUrl } from '../lib/paddle.js';
-import { llamacppBridge } from '../lib/llamacpp.js';
+import { LLAMACPP_OCR_DEFAULT, llamacppBridge, llamacppByRole, llamacppEntry, llamacppIdFor } from '../lib/llamacpp.js';
 import { pullOllamaModel, removeSupersededModels, describeRemoved } from '../lib/ollamaModels.js';
 
 /*
@@ -92,9 +92,10 @@ function LlamacppFields({ form, set, bridge }) {
   const [status, setStatus] = useState(null);
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
+  const chosen = llamacppEntry(llamacppIdFor(form.paddleLlamaModel) || LLAMACPP_OCR_DEFAULT);
   const refresh = useCallback(async () => {
     try {
-      setStatus(await bridge.llamacppStatus());
+      setStatus(await bridge.llamacppCatalogStatus());
     } catch {
       setStatus(null);
     }
@@ -110,7 +111,7 @@ function LlamacppFields({ form, set, bridge }) {
     setBusy(true);
     setState({ text: 'Avvio…', pct: 0 });
     try {
-      const r = await bridge.llamacppEnsure({ model: 'paddleocr-vl-1.8' });
+      const r = await bridge.llamacppEnsure({ id: chosen.id });
       setState(r?.ok ? { text: 'Pronto: puoi leggere i libri.', pct: 100 } : { text: r?.error || 'Non è partito.', error: true });
     } catch (e) {
       setState({ text: e.message, error: true });
@@ -120,20 +121,33 @@ function LlamacppFields({ form, set, bridge }) {
   };
   const remove = async () => {
     setBusy(true);
-    const r = await bridge.llamacppRemove().catch((e) => ({ ok: false, error: e.message }));
+    const r = await bridge.llamacppDelete({ id: chosen.id }).catch((e) => ({ ok: false, error: e.message }));
     setState(r?.ok ? { text: 'Rimosso: spazio liberato.' } : { text: r?.error || 'Rimozione non riuscita.', error: true });
     setBusy(false);
     refresh();
   };
-  const ready = status?.installed?.server && status?.installed?.model;
+  const info = status?.models?.[chosen.id];
+  const ready = Boolean(info?.installed && status?.serverInstalled);
   const supported = status?.supported !== false;
   return (
     <>
       <p className="text-xs leading-relaxed text-faint">
-        PaddleOCR-VL gira dentro l’app tramite llama.cpp: niente Python e niente Ollama. La parte
+        Il lettore gira dentro l’app tramite llama.cpp: niente Python e niente Ollama. La parte
         visiva del modello viene caricata esplicitamente, così le immagini arrivano sempre al
-        modello. Al primo uso si scaricano il motore e il modello (~1,9 GB, una volta sola).
+        modello. Al primo uso si scaricano il motore e il modello, una volta sola. Sul MacBook
+        Air un solo modello alla volta: l’app li alterna da sola.
       </p>
+      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Modello di lettura">
+        {llamacppByRole('ocr').map((m) => (
+          <ModeButton
+            key={m.id}
+            active={chosen.id === m.id}
+            onClick={() => set('paddleLlamaModel')({ target: { value: m.id } })}
+            title={m.label}
+            sub={`${m.note} · ~${fmtSize(m.size)}${status?.models?.[m.id]?.installed ? ' · installato' : ''}`}
+          />
+        ))}
+      </div>
       {!supported ? (
         <p className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs text-muted">
           Presto disponibile su questo sistema: per ora funziona sul Mac con chip Apple.
@@ -143,15 +157,15 @@ function LlamacppFields({ form, set, bridge }) {
           <p className="text-xs text-muted">
             {status
               ? ready
-                ? `Installato (${fmtSize(status.sizes?.total || 0)} su disco)${status.running ? ' · in esecuzione' : ''}.`
-                : 'Non ancora installato.'
+                ? `${chosen.label}: installato (${fmtSize(info.size)} su disco)${status.running?.id === chosen.id ? ' · in esecuzione' : ''}.`
+                : `${chosen.label}: non ancora installato.`
               : 'Controllo lo stato…'}
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={prepare} className="rounded-lg border border-primary bg-primary-soft px-3 py-2 text-sm font-semibold text-ink disabled:opacity-50">
               {ready ? 'Avvia ora' : 'Prepara adesso'}
             </button>
-            <button type="button" disabled={busy || !status?.sizes?.total} onClick={remove} className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-muted hover:text-ink disabled:opacity-50">
+            <button type="button" disabled={busy || !info?.installed} onClick={remove} className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-muted hover:text-ink disabled:opacity-50">
               Rimuovi (libera spazio)
             </button>
           </div>

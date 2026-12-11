@@ -13,7 +13,7 @@ import { localOcrBlocks } from '../lib/local.js';
 import { paddleOcrBlocks } from '../lib/paddle.js';
 import { ollamaOcrBlocks } from '../lib/ollamaOcr.js';
 import { layoutOcrBlocks } from '../lib/layoutOcr.js';
-import { ensureLlamacpp, LLAMACPP_MODEL, LLAMACPP_LABEL } from '../lib/llamacpp.js';
+import { ensureLlamacppModel, llamacppEntry, llamacppIdFor, LLAMACPP_LABEL, LLAMACPP_OCR_DEFAULT } from '../lib/llamacpp.js';
 import { fixTypstBullets, normalizeOcrBullets } from '../lib/bullets.js';
 import { italianTypography } from '../lib/typography.js';
 import { cleanupBook } from '../lib/bookCleanup.js';
@@ -1406,16 +1406,18 @@ export function usePipeline(settings) {
                   async () => {
                     if (settings.paddleMode === 'llamacpp') {
                       // Una preparazione per esecuzione: poi l'endpoint resta quello.
-                      llamaEndpoint ||= ensureLlamacpp({
+                      const llamaId = llamacppIdFor(settings.paddleLlamaModel) || LLAMACPP_OCR_DEFAULT;
+                      llamaEndpoint ||= ensureLlamacppModel({
+                        id: llamaId,
                         onProgress: (p) => setDetail(`${label} · preparo il motore di lettura: ${p.pct ?? 0}%`),
                       });
-                      const endpoint = await llamaEndpoint.catch((e) => {
+                      const { endpoint } = await llamaEndpoint.catch((e) => {
                         llamaEndpoint = null;
                         throw e;
                       });
                       const common = {
                         endpoint,
-                        model: LLAMACPP_MODEL,
+                        model: llamacppEntry(llamaId).apiName,
                         imageDataUrl: dataUrl,
                         onDetail: (msg) => setDetail(`${label} · ${msg}`),
                         signal,

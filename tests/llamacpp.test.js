@@ -67,3 +67,103 @@ test('ensureLlamacpp: endpoint dal ponte, errore chiaro senza ponte', async () =
   await assert.rejects(ensureLlamacpp({ bridge: null }), /app per computer/);
   await assert.rejects(ensureLlamacpp({ bridge: { llamacppEnsure: async () => ({ ok: false, error: 'boom' }) } }), /boom/);
 });
+
+// --- Fase 2: catalogo, mappatura Ollama, file divisi, coda, runtime ---
+import { llamacppIdFor, defaultLocalRuntime, resolveLocalTarget, llamacppActive, LLAMACPP_MODELS } from '../src/lib/llamacpp.js';
+const { splitInfo, pickModelFiles, createSerialQueue, CATALOG } = require('../electron/llamacpp.cjs');
+
+test('catalogo: id unici e mappatura dei vecchi tag Ollama', () => {
+  assert.equal(new Set(LLAMACPP_MODELS.map((m) => m.id)).size, LLAMACPP_MODELS.length);
+  assert.equal(CATALOG.length, LLAMACPP_MODELS.length);
+  assert.equal(llamacppIdFor('hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL'), 'inkling-2-mini-q2');
+  assert.equal(llamacppIdFor('hf.co/unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS'), 'inkling-2-mini-iq3');
+  assert.equal(llamacppIdFor('gemma4:e4b'), 'gemma4-e4b');
+  assert.equal(llamacppIdFor('gemma4:e4b:latest'), 'gemma4-e4b');
+  assert.equal(llamacppIdFor('translategemma:4b'), 'translategemma-4b');
+  assert.equal(llamacppIdFor('translategemma:12b'), 'translategemma-12b');
+  assert.equal(llamacppIdFor('inkling-2-mini-q2'), 'inkling-2-mini-q2');
+  assert.equal(llamacppIdFor('qwen3:8b'), null);
+  assert.equal(llamacppIdFor(''), null);
+});
+
+test('file divisi: riconoscimento e scelta delle parti', () => {
+  assert.deepEqual(splitInfo('X-UD-Q2_K_XL-00001-of-00003.gguf'), { base: 'X-UD-Q2_K_XL', part: 1, total: 3 });
+  assert.equal(splitInfo('X-Q4_K_M.gguf'), null);
+  const tree = [
+    { path: 'M-UD-Q2_K_XL-00002-of-00002.gguf', type: 'file' },
+    { path: 'M-UD-Q2_K_XL-00001-of-00002.gguf', type: 'file' },
+    { path: 'M-UD-IQ3_XXS.gguf', type: 'file' },
+    { path: 'mmproj-F16.gguf', type: 'file' },
+    { path: 'mmproj-Q8_0.gguf', type: 'file' },
+    { path: 'README.md', type: 'file' },
+  ];
+  const q2 = pickModelFiles(tree, { quant: 'UD-Q2_K_XL' });
+  assert.deepEqual(q2.main.map((f) => f.path), ['M-UD-Q2_K_XL-00001-of-00002.gguf', 'M-UD-Q2_K_XL-00002-of-00002.gguf']);
+  assert.equal(q2.mmproj, null);
+  assert.equal(pickModelFiles(tree, { quant: 'UD-IQ3_XXS', mmproj: true }).mmproj.path, 'mmproj-F16.gguf');
+  assert.equal(pickModelFiles(tree, { quant: 'Q9' }), null);
+  // parte mancante → non si scarica a metà
+  assert.equal(pickModelFiles(tree.slice(1), { quant: 'UD-Q2_K_XL' }), null);
+});
+
+test('coda: le preparazioni sono seriali, anche se una fallisce', async () => {
+  const enqueue = createSerialQueue();
+  const log = [];
+  const task = (name, ms, fail) => async () => {
+    log.push(`${name}:start`);
+    await new Promise((r) => setTimeout(r, ms));
+    log.push(`${name}:end`);
+    if (fail) throw new Error(name);
+    return name;
+  };
+  const r = await Promise.allSettled([enqueue(task('a', 20, true)), enqueue(task('b', 5)), enqueue(task('c', 1))]);
+  assert.deepEqual(log, ['a:start', 'a:end', 'b:start', 'b:end', 'c:start', 'c:end']);
+  assert.equal(r[0].status, 'rejected');
+  assert.equal(r[2].value, 'c');
+});
+
+test('runtime predefinito e scelta dell’endpoint locale', async () => {
+  assert.equal(defaultLocalRuntime({ platform: 'darwin', llamacppEnsure() {} }), 'llamacpp');
+  assert.equal(defaultLocalRuntime({ platform: 'win32', llamacppEnsure() {} }), 'ollama');
+  assert.equal(defaultLocalRuntime(undefined), 'ollama');
+  const bridge = { platform: 'darwin', llamacppEnsure() {} };
+  const calls = [];
+  const ensure = async ({ id }) => {
+    calls.push(id);
+    return { endpoint: 'http://127.0.0.1:11500/v1/chat/completions', apiName: id };
+  };
+  const on = { localRuntime: 'llamacpp', localEndpoint: 'http://localhost:11434/v1/chat/completions' };
+  assert.ok(llamacppActive(on, bridge));
+  const t = await resolveLocalTarget({ settings: on, model: 'gemma4:e4b', ensure, bridge });
+  assert.deepEqual([t.runtime, t.model, calls], ['llamacpp', 'gemma4-e4b', ['gemma4-e4b']]);
+  // modello sconosciuto, runtime ollama, o niente ponte → Ollama invariato
+  assert.equal((await resolveLocalTarget({ settings: on, model: 'qwen3:8b', ensure, bridge })).runtime, 'ollama');
+  assert.equal((await resolveLocalTarget({ settings: { ...on, localRuntime: 'ollama' }, model: 'gemma4:e4b', ensure, bridge })).runtime, 'ollama');
+  assert.equal((await resolveLocalTarget({ settings: on, model: 'gemma4:e4b', ensure, bridge: null })).runtime, 'ollama');
+  assert.equal(calls.length, 1);
+});
+
+const { buildNumber, needsNewerServer, fixedNames } = require('../electron/llamacpp.cjs');
+
+test('catalogo: file fissi per ogni voce, Inkling su .gguf_file con build minima', () => {
+  for (const m of CATALOG) {
+    assert.ok(m.files?.length, `${m.id} senza file fissi`);
+    assert.equal(fixedNames(m).length, m.files.length);
+    assert.ok(fixedNames(m).every((n) => /\.(gguf|jinja)$/.test(n)), `${m.id}: nome locale non .gguf`);
+  }
+  const ink = CATALOG.find((m) => m.id === 'inkling-2-mini-q2');
+  assert.equal(ink.files[0], 'Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file');
+  assert.deepEqual(fixedNames(ink), ['Inkling-2-Mini-UD-Q2_K_XL.gguf']);
+  assert.equal(needsNewerServer(ink, 'b9000'), true);
+  assert.equal(needsNewerServer(ink, 'b12611'), false);
+  assert.equal(needsNewerServer(CATALOG[0], 'b1'), false);
+  assert.equal(buildNumber('b12611'), 12611);
+});
+
+test('ripiego: mmproj ovunque nel nome, il modello principale li esclude', () => {
+  const tree = ['LightOnOCR-3-1B.BF16.gguf', 'LightOnOCR-3-1B.Q8_0.gguf', 'LightOnOCR-3-1B.mmproj-bf16.gguf', 'LightOnOCR-3-1B.mmproj-q8_0.gguf']
+    .map((path) => ({ path, type: 'file' }));
+  const r = pickModelFiles(tree, { quant: 'Q8_0', mmproj: true });
+  assert.equal(r.main[0].path, 'LightOnOCR-3-1B.Q8_0.gguf');
+  assert.equal(r.mmproj.path, 'LightOnOCR-3-1B.mmproj-bf16.gguf');
+});

@@ -1,0 +1,162 @@
+{
+  "_nota": "Catalogo unico dei modelli di llama.cpp, letto sia dal processo principale sia dall'interfaccia. Ogni voce ha file fissi ('files' = percorsi nel repo, 'saveAs' = nomi locali facoltativi, 'mmproj'); i repository e i nomi sono stati controllati con l'API di Hugging Face. Il campo 'quant' resta solo come ripiego (risoluzione dall'elenco del repo, con file divisi in parti). 'minBuild': versione minima di llama.cpp (numero del tag bNNNN).",
+  "models": [
+    {
+      "id": "paddleocr-vl-1.8",
+      "label": "PaddleOCR-VL 1.8",
+      "role": "ocr",
+      "vision": true,
+      "apiName": "PaddleOCR-VL-1.8",
+      "repo": "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+      "files": [
+        "PaddleOCR-VL-1.8-GGUF.gguf"
+      ],
+      "mmproj": "PaddleOCR-VL-1.8-GGUF-mmproj.gguf",
+      "template": "chat_template.jinja",
+      "size": 1818000000,
+      "ctx": 16384,
+      "note": "Il più preciso, 0,9B",
+      "ollamaTags": [
+        "hf.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF"
+      ]
+    },
+    {
+      "id": "lightonocr-3-1b",
+      "label": "LightOnOCR-3 1B",
+      "role": "ocr",
+      "vision": true,
+      "apiName": "LightOnOCR-3-1B",
+      "repo": "prithivMLmods/LightOnOCR-3-1B-GGUF",
+      "mmproj": "LightOnOCR-3-1B.mmproj-bf16.gguf",
+      "size": 1500000000,
+      "ctx": 16384,
+      "note": "Piccolo e rapido",
+      "ollamaTags": [
+        "richardyoung/lightonocr-3-1b"
+      ],
+      "files": [
+        "LightOnOCR-3-1B.Q8_0.gguf"
+      ],
+      "quant": "Q8_0"
+    },
+    {
+      "id": "lightonocr-3-4b",
+      "label": "LightOnOCR-3 4B",
+      "role": "ocr",
+      "vision": true,
+      "apiName": "LightOnOCR-3-4B",
+      "repo": "prithivMLmods/LightOnOCR-3-4B-GGUF",
+      "mmproj": "LightOnOCR-3-4B.mmproj-q8_0.gguf",
+      "size": 3800000000,
+      "ctx": 16384,
+      "note": "Più accurato, Mac 16 GB",
+      "ollamaTags": [
+        "richardyoung/lightonocr-3-4b:Q6_K",
+        "richardyoung/lightonocr-3-4b"
+      ],
+      "files": [
+        "LightOnOCR-3-4B.Q6_K.gguf"
+      ],
+      "quant": "Q6_K"
+    },
+    {
+      "id": "inkling-2-mini-q2",
+      "label": "Inkling 2 Mini (Q2)",
+      "role": "text",
+      "vision": false,
+      "repo": "unsloth/Inkling-2-Mini-GGUF",
+      "mmproj": false,
+      "size": 9100000000,
+      "ctx": 8192,
+      "note": "26,4B MoE, Apache 2.0: rilettura e riparazione",
+      "ollamaTags": [
+        "hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL"
+      ],
+      "files": [
+        "Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file"
+      ],
+      "saveAs": [
+        "Inkling-2-Mini-UD-Q2_K_XL.gguf"
+      ],
+      "minBuild": 12611,
+      "quant": "UD-Q2_K_XL"
+    },
+    {
+      "id": "inkling-2-mini-iq3",
+      "label": "Inkling 2 Mini (IQ3)",
+      "role": "text",
+      "vision": false,
+      "repo": "unsloth/Inkling-2-Mini-GGUF",
+      "mmproj": false,
+      "size": 11700000000,
+      "ctx": 8192,
+      "note": "Qualità migliore, Mac da 16 GB",
+      "ollamaTags": [
+        "hf.co/unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS"
+      ],
+      "files": [
+        "Mainline_Support/Inkling-2-Mini-UD-IQ3_XXS.gguf_file"
+      ],
+      "saveAs": [
+        "Inkling-2-Mini-UD-IQ3_XXS.gguf"
+      ],
+      "minBuild": 12611,
+      "quant": "UD-IQ3_XXS"
+    },
+    {
+      "id": "gemma4-e4b",
+      "label": "Gemma 4 E4B",
+      "role": "text",
+      "vision": false,
+      "repo": "unsloth/gemma-4-E4B-it-GGUF",
+      "mmproj": false,
+      "size": 5400000000,
+      "ctx": 8192,
+      "note": "Piccolo e veloce, forte nelle lingue europee",
+      "ollamaTags": [
+        "gemma4:e4b"
+      ],
+      "files": [
+        "gemma-4-E4B-it-Q4_K_M.gguf"
+      ],
+      "quant": "Q4_K_M"
+    },
+    {
+      "id": "translategemma-4b",
+      "label": "TranslateGemma 4B",
+      "role": "translate",
+      "vision": false,
+      "repo": "42ailab/TranslateGemma-4B-GGUF",
+      "mmproj": false,
+      "size": 2500000000,
+      "ctx": 8192,
+      "note": "Traduzione veloce",
+      "ollamaTags": [
+        "translategemma:4b"
+      ],
+      "files": [
+        "translategemma-4b-it-Q4_K_M.gguf"
+      ],
+      "quant": "Q4_K_M"
+    },
+    {
+      "id": "translategemma-12b",
+      "label": "TranslateGemma 12B",
+      "role": "translate",
+      "vision": false,
+      "repo": "42ailab/TranslateGemma-12B-GGUF",
+      "mmproj": false,
+      "size": 7300000000,
+      "ctx": 8192,
+      "note": "Traduzione più accurata",
+      "ollamaTags": [
+        "translategemma:12b",
+        "translategemma"
+      ],
+      "files": [
+        "translategemma-12b-it-Q4_K_M.gguf"
+      ],
+      "quant": "Q4_K_M"
+    }
+  ]
+}

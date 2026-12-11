@@ -4,6 +4,7 @@ import { PHASES, PHASE_META, PHASE_DEFAULTS, phaseConfig, withPhase, requiredKey
 import { listGeminiModels } from '../lib/gemini.js';
 import { listNvidiaModels, chatCandidates, probeNvidiaModel } from '../lib/nvidia.js';
 import { listLocalModels } from '../lib/local.js';
+import { llamacppActive, llamacppByRole, llamacppIdFor } from '../lib/llamacpp.js';
 import LocalSetupPanel from './LocalSetupPanel.jsx';
 import PaddleSetupPanel from './PaddleSetupPanel.jsx';
 import UpdateDialog from './UpdateDialog.jsx';
@@ -407,10 +408,17 @@ export default function SettingsModal({ open, initial, onClose, onSave }) {
               <div className="space-y-8">
                 <Section title="Modelli sul tuo computer" note="Nessuna chiave, nessuna quota">
                   <LocalSetupPanel
+                    localRuntime={form.localRuntime}
+                    onRuntime={(runtime) => setForm((f) => ({ ...f, localRuntime: runtime }))}
                     localEndpoint={form.localEndpoint}
                     localOcrEndpoint={form.localOcrEndpoint}
                     onUseModel={(phase, model) =>
-                      setForm((f) => withPhase(f, phase, { engine: 'local', model }))
+                      setForm((f) =>
+                        // Lettori di llama.cpp: si usano dalla modalità PaddleOCR «llamacpp».
+                        phase === 'ocr' && llamacppActive(f) && llamacppIdFor(model)
+                          ? { ...withPhase(f, 'ocr', { engine: 'paddle' }), paddleMode: 'llamacpp', paddleLlamaModel: llamacppIdFor(model) }
+                          : withPhase(f, phase, { engine: 'local', model }),
+                      )
                     }
                     onApplySetup={(setup) =>
                       setForm((f) => ({
@@ -421,6 +429,7 @@ export default function SettingsModal({ open, initial, onClose, onSave }) {
                     }
                   />
                 </Section>
+                {!llamacppActive(form) && (
                 <Section title="Indirizzo di Ollama">
                   <Field
                     label="Endpoint"
@@ -431,6 +440,7 @@ export default function SettingsModal({ open, initial, onClose, onSave }) {
                     mono
                   />
                 </Section>
+                )}
                 {!usesLocal && (
                   <p className="text-xs text-faint">
                     Nessuna fase usa ancora i modelli locali: sceglili in «Lettura» o «Correzione».
@@ -667,6 +677,11 @@ function PhaseRow({ phase, form, providers, onEngine, onModel }) {
   const meta = PHASE_META[phase];
   const { engine, model } = phaseConfig(form, phase);
   const provider = providers[engine];
+  // Con llama.cpp i modelli locali sono quelli del catalogo (per ruolo), non i tag di Ollama.
+  const llama = engine === 'local' && llamacppActive(form);
+  const llamaOptions = llama
+    ? [...llamacppByRole(phase === 'translate' ? 'translate' : 'text'), ...llamacppByRole(phase === 'translate' ? 'text' : 'translate')].map((m) => m.id)
+    : null;
   // L'OCR locale è un sidecar che sceglie da sé il proprio modello: qui non
   // c'è niente da scegliere, e fingere il contrario confonderebbe.
   const pickable = !['paddle', 'apple'].includes(engine) && (engine !== 'local' || meta.localModel !== false);
@@ -692,12 +707,12 @@ function PhaseRow({ phase, form, providers, onEngine, onModel }) {
         <div className="mt-3">
           <ModelSelect
             label={`Modello (${ENGINE_TITLES[engine]})`}
-            value={model}
+            value={llama ? llamacppIdFor(model) || model : model}
             onChange={(e) => onModel(phase, engine, e.target.value)}
-            options={phase === 'ocr' && provider.fullList ? provider.fullList : provider.list}
-            loading={provider.loading}
-            error={provider.error}
-            onRefresh={provider.refresh}
+            options={llamaOptions || (phase === 'ocr' && provider.fullList ? provider.fullList : provider.list)}
+            loading={llama ? false : provider.loading}
+            error={llama ? '' : provider.error}
+            onRefresh={llama ? undefined : provider.refresh}
             placeholder={PHASE_DEFAULTS[phase].models[engine]}
             listId={`dl-${phase}-${engine}`}
           />
