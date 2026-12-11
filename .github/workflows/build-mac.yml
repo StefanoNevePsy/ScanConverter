@@ -16,6 +16,11 @@ on:
           - macos-15
           - macos-14
           - macos-latest
+  # Le action avviabili a mano compaiono in «Actions» solo se esistono anche
+  # sul branch predefinito del repository: un tag «mac-…» la avvia comunque.
+  push:
+    tags:
+      - "mac-*"
 
 permissions:
   contents: write
@@ -37,7 +42,7 @@ jobs:
 
   build:
     needs: version
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     # Un runner Mac che non arriva non deve tenere occupata la build per ore.
     timeout-minutes: 60
     steps:
