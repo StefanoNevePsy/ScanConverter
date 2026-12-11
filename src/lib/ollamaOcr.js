@@ -16,7 +16,7 @@
 import { DEFAULT_LOCAL_ENDPOINT } from './local.js';
 import { ensureOllamaModel } from './ollamaModels.js';
 
-export const DEFAULT_OLLAMA_OCR_MODEL = 'hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF';
+export const DEFAULT_OLLAMA_OCR_MODEL = 'hf.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF';
 
 const isPaddle = (model) => /paddleocr/i.test(String(model || ''));
 // LightOnOCR-3: addestrato a produrre Markdown dall'immagine con prompt VUOTO.

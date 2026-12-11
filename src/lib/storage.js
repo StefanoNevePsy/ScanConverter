@@ -99,7 +99,7 @@ export const DEFAULTS = {
   paddleUrl: '',
   paddleLocalEndpoint: 'http://localhost:8001/layout-parsing',
   // Modello di visione su Ollama per la modalità «ollama».
-  paddleOllamaModel: 'hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF',
+  paddleOllamaModel: 'hf.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF',
   // Analisi dell'impaginazione (PP-DocLayoutV3 nell'app) prima della lettura.
   paddleLayout: true,
   // Traduzione (fase separata, mai in sovrascrittura dell'originale).
@@ -275,8 +275,10 @@ export function loadSettings() {
       ? read(KEYS.paddleMode, DEFAULTS.paddleMode)
       : 'online',
     // La vecchia versione comunitaria (MedAIBase) non passa le immagini al
-    // modello su Ollama: chi l'aveva come predefinita passa a quella ufficiale.
-    paddleOllamaModel: /^MedAIBase\/PaddleOCR-VL/i.test(read(KEYS.paddleOllamaModel, ''))
+    // modello su Ollama, e la 1.6 ufficiale è superata dalla 1.8: chi aveva
+    // una delle due passa alla versione ufficiale attuale.
+    paddleOllamaModel: /^(MedAIBase\/PaddleOCR-VL|hf\.co\/PaddlePaddle\/PaddleOCR-VL-1\.6-GGUF)/i
+      .test(read(KEYS.paddleOllamaModel, ''))
       ? DEFAULTS.paddleOllamaModel
       : read(KEYS.paddleOllamaModel, DEFAULTS.paddleOllamaModel),
     paddleLayout: readBool(KEYS.paddleLayout, DEFAULTS.paddleLayout),

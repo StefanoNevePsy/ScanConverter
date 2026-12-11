@@ -14,9 +14,9 @@ import { pullOllamaModel } from '../lib/ollamaModels.js';
 
 const READER_MODELS = [
   {
-    id: 'hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF',
-    title: 'PaddleOCR-VL 1.6',
-    sub: 'Preciso sul testo, 0,9B · ~1 GB',
+    id: 'hf.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF',
+    title: 'PaddleOCR-VL 1.8',
+    sub: 'Il più preciso, 0,9B · ~1,8 GB',
     short: 'PaddleOCR-VL',
   },
   {
