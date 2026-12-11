@@ -1,0 +1,134 @@
+name: Build app solo Mac
+
+# Solo l'app per Mac, quando non serve aspettare Windows o quando i runner
+# macos-latest sono in coda: si sceglie il runner all'avvio («Run workflow»).
+# Pubblica nella stessa serie di Releases della build completa (v0.1.N):
+# stabile dal branch principale, pre-release dalle branch di prova.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner macOS (se uno è in coda da troppo, provane un altro)"
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-14
+          - macos-latest
+
+permissions:
+  contents: write
+
+jobs:
+  # Un solo numero di versione per tutti i job (e condiviso con la build
+  # solo-Mac): il più alto già pubblicato fra le Releases, più uno.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.next.outputs.number }}
+    steps:
+      - id: next
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '[.[].tag_name | select(test("^v0\\.1\\.[0-9]+$")) | ltrimstr("v0.1.") | tonumber] | max // 0')
+          echo "number=$(( last > ${{ github.run_number }} ? last + 1 : ${{ github.run_number }} ))" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    runs-on: ${{ inputs.runner }}
+    # Un runner Mac che non arriva non deve tenere occupata la build per ore.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `npm test` è volutamente senza percorsi. Un glob (`tests/*.test.js`) lo
+      # espande la shell, e cmd.exe non lo fa: è così che questo passo si era
+      # rotto sul runner Windows. Ma passare la cartella non è la soluzione —
+      # verificato su entrambe le versioni:
+      #
+      #   forma                          Node 20    Node 22
+      #   nessun argomento                 ok         ok
+      #   `tests` (cartella)               ok       fallisce
+      #   `tests/*.test.js` non espanso  fallisce     ok
+      #
+      # Node 22 ha sostituito il supporto alla cartella con l'espansione dei
+      # glob. Senza argomenti il test runner cerca da sé i file dalla cartella
+      # corrente, ed è l'unica forma che regge ovunque.
+      - name: Test JavaScript
+        run: npm test
+
+      - name: Download Typst native compiler
+        run: npm run download:typst
+
+      - name: Test native Typst engine
+        run: npm run test:native-engine
+
+      - name: Build webapp (Vite)
+        run: npm run build
+
+      # La versione dell'app segue il numero del run (0.1.N): l'aggiornamento
+      # in-app confronta questo numero con quello dell'ultima Release.
+      - name: Imposta la versione dell'app
+        shell: bash
+        run: npm version "0.1.${{ needs.version.outputs.number }}" --no-git-tag-version --allow-same-version
+
+      # Firma e notarizzazione Apple: si attivano da sole quando nei Secrets
+      # del repository ci sono MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD,
+      # APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD e APPLE_TEAM_ID (serve l'Apple
+      # Developer Program). Senza, l'app esce non firmata come prima.
+      - name: Build desktop (electron-builder)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ] && [ -n "$CSC_LINK" ]; then
+            echo "Firma con Developer ID e notarizzazione Apple."
+            npx electron-builder --mac --publish never -c.mac.notarize=true
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            unset CSC_LINK CSC_KEY_PASSWORD
+            npx electron-builder --mac --publish never
+          fi
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload installabili
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanconverter-mac
+          if-no-files-found: error
+          path: |
+            release/*.dmg
+            release/*.zip
+
+      # Ogni build è una Release vera (non pre-release), marcata "latest":
+      # l'app la trova da sola e si aggiorna. I due job (Mac e Windows)
+      # caricano i file sulla stessa Release.
+      - name: Pubblica la build fra le Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ needs.version.outputs.number }}
+          name: "ScanConverter 0.1.${{ needs.version.outputs.number }}${{ github.ref_name != 'claude/optimistic-lamport-jdae2h' && format(' — prova {0}', github.ref_name) || '' }}"
+          target_commitish: ${{ github.sha }}
+          # Le build di branch sperimentali restano «pre-release»: l'app installata
+          # chiede solo l'ultima release stabile, quindi non vi si aggiorna da sola.
+          prerelease: ${{ github.ref_name != 'claude/optimistic-lamport-jdae2h' }}
+          make_latest: ${{ github.ref_name == 'claude/optimistic-lamport-jdae2h' }}
+          files: |
+            release/*.dmg
+            release/*.zip

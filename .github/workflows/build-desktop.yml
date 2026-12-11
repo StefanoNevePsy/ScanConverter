@@ -21,12 +21,29 @@ permissions:
   contents: write
 
 jobs:
+  # Un solo numero di versione per tutti i job (e condiviso con la build
+  # solo-Mac): il più alto già pubblicato fra le Releases, più uno.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.next.outputs.number }}
+    steps:
+      - id: next
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '[.[].tag_name | select(test("^v0\\.1\\.[0-9]+$")) | ltrimstr("v0.1.") | tonumber] | max // 0')
+          echo "number=$(( last > ${{ github.run_number }} ? last + 1 : ${{ github.run_number }} ))" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # Un runner Mac che non arriva non deve tenere occupata la build per ore.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -69,7 +86,7 @@ jobs:
       # in-app confronta questo numero con quello dell'ultima Release.
       - name: Imposta la versione dell'app
         shell: bash
-        run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+        run: npm version "0.1.${{ needs.version.outputs.number }}" --no-git-tag-version --allow-same-version
 
       # Firma e notarizzazione Apple: si attivano da sole quando nei Secrets
       # del repository ci sono MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD,
@@ -110,8 +127,8 @@ jobs:
       - name: Pubblica la build fra le Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: "ScanConverter 0.1.${{ github.run_number }}${{ github.ref_name != 'claude/optimistic-lamport-jdae2h' && format(' — prova {0}', github.ref_name) || '' }}"
+          tag_name: v0.1.${{ needs.version.outputs.number }}
+          name: "ScanConverter 0.1.${{ needs.version.outputs.number }}${{ github.ref_name != 'claude/optimistic-lamport-jdae2h' && format(' — prova {0}', github.ref_name) || '' }}"
           target_commitish: ${{ github.sha }}
           # Le build di branch sperimentali restano «pre-release»: l'app installata
           # chiede solo l'ultima release stabile, quindi non vi si aggiorna da sola.
