@@ -86,15 +86,19 @@ export function regionToBlock(region, plan, text) {
  * @param {string} [p.model]       lettore su Ollama
  * @param {(msg:string)=>void} [p.onDetail]
  * @param {AbortSignal} [p.signal]
+ * @param {boolean} [p.skipEnsure]  non scaricare nulla su Ollama (llama.cpp)
+ * @param {string} [p.serverLabel]  nome del motore nei messaggi d'errore
  * @returns {Promise<Array<{type:string,bbox:object,text:string,order:number}>>}
  */
-export async function layoutOcrBlocks({ imageDataUrl, endpoint, model, onDetail, signal }) {
-  await ensureOllamaModel({
-    endpoint,
-    model: String(model || DEFAULT_OLLAMA_OCR_MODEL).trim(),
-    onProgress: (_t, pct) => onDetail?.(`scarico il modello di lettura (una volta sola): ${pct ?? 0}%`),
-    signal,
-  });
+export async function layoutOcrBlocks({ imageDataUrl, endpoint, model, onDetail, signal, skipEnsure = false, serverLabel }) {
+  if (!skipEnsure) {
+    await ensureOllamaModel({
+      endpoint,
+      model: String(model || DEFAULT_OLLAMA_OCR_MODEL).trim(),
+      onProgress: (_t, pct) => onDetail?.(`scarico il modello di lettura (una volta sola): ${pct ?? 0}%`),
+      signal,
+    });
+  }
   const img = await loadImage(imageDataUrl);
   onDetail?.('analisi dell’impaginazione…');
   const regions = await detectLayout(img, {
@@ -115,6 +119,7 @@ export async function layoutOcrBlocks({ imageDataUrl, endpoint, model, onDetail,
       imageDataUrl: crop,
       task: plan.action === 'probe' ? 'text' : plan.task,
       signal,
+      serverLabel,
     });
     done++;
     onDetail?.(`lettura delle zone ${done}/${toRead}…`);

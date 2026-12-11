@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildCommand, chooseFolder, detectPlatform, probe, readLocalSetup, suggestedRoot } from '../lib/localSetup.js';
 import { paddleHealthUrl } from '../lib/paddle.js';
+import { llamacppBridge } from '../lib/llamacpp.js';
 import { pullOllamaModel, removeSupersededModels, describeRemoved } from '../lib/ollamaModels.js';
 
 /*
@@ -37,12 +38,21 @@ const inputClass =
   'w-full rounded-lg border border-border bg-surface-2 px-3.5 py-2.5 font-mono text-[13px] text-ink placeholder:text-faint transition-colors focus:border-primary focus:outline-none';
 
 export default function PaddleSetupPanel({ form, setForm, defaults }) {
-  const mode = ['local', 'ollama'].includes(form.paddleMode) ? form.paddleMode : 'online';
+  const llama = llamacppBridge();
+  const mode = ['local', 'ollama', 'llamacpp'].includes(form.paddleMode) ? form.paddleMode : 'online';
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className={`grid gap-2 ${llama ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+        {llama ? (
+          <ModeButton
+            active={mode === 'llamacpp'}
+            onClick={() => setForm((f) => ({ ...f, paddleMode: 'llamacpp' }))}
+            title="Sul Mac (llama.cpp)"
+            sub="Mac con chip Apple · nessun programma extra"
+          />
+        ) : null}
         <ModeButton
           active={mode === 'ollama'}
           onClick={() => setForm((f) => ({ ...f, paddleMode: 'ollama' }))}
@@ -63,7 +73,9 @@ export default function PaddleSetupPanel({ form, setForm, defaults }) {
         />
       </div>
 
-      {mode === 'ollama' ? (
+      {mode === 'llamacpp' ? (
+        <LlamacppFields form={form} set={set} bridge={llama} />
+      ) : mode === 'ollama' ? (
         <OllamaFields form={form} set={set} defaults={defaults} />
       ) : mode === 'online' ? (
         <OnlineFields form={form} set={set} />
@@ -71,6 +83,104 @@ export default function PaddleSetupPanel({ form, setForm, defaults }) {
         <LocalInstall form={form} set={set} setForm={setForm} defaults={defaults} />
       )}
     </div>
+  );
+}
+
+const fmtSize = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+
+function LlamacppFields({ form, set, bridge }) {
+  const [status, setStatus] = useState(null);
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = useCallback(async () => {
+    try {
+      setStatus(await bridge.llamacppStatus());
+    } catch {
+      setStatus(null);
+    }
+  }, [bridge]);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+  useEffect(() => {
+    const off = bridge.onLlamacppProgress?.((p) => setState({ text: p.text, pct: p.pct }));
+    return () => off?.();
+  }, [bridge]);
+  const prepare = async () => {
+    setBusy(true);
+    setState({ text: 'Avvio…', pct: 0 });
+    try {
+      const r = await bridge.llamacppEnsure({ model: 'paddleocr-vl-1.8' });
+      setState(r?.ok ? { text: 'Pronto: puoi leggere i libri.', pct: 100 } : { text: r?.error || 'Non è partito.', error: true });
+    } catch (e) {
+      setState({ text: e.message, error: true });
+    }
+    setBusy(false);
+    refresh();
+  };
+  const remove = async () => {
+    setBusy(true);
+    const r = await bridge.llamacppRemove().catch((e) => ({ ok: false, error: e.message }));
+    setState(r?.ok ? { text: 'Rimosso: spazio liberato.' } : { text: r?.error || 'Rimozione non riuscita.', error: true });
+    setBusy(false);
+    refresh();
+  };
+  const ready = status?.installed?.server && status?.installed?.model;
+  const supported = status?.supported !== false;
+  return (
+    <>
+      <p className="text-xs leading-relaxed text-faint">
+        PaddleOCR-VL gira dentro l’app tramite llama.cpp: niente Python e niente Ollama. La parte
+        visiva del modello viene caricata esplicitamente, così le immagini arrivano sempre al
+        modello. Al primo uso si scaricano il motore e il modello (~1,9 GB, una volta sola).
+      </p>
+      {!supported ? (
+        <p className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs text-muted">
+          Presto disponibile su questo sistema: per ora funziona sul Mac con chip Apple.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-muted">
+            {status
+              ? ready
+                ? `Installato (${fmtSize(status.sizes?.total || 0)} su disco)${status.running ? ' · in esecuzione' : ''}.`
+                : 'Non ancora installato.'
+              : 'Controllo lo stato…'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={prepare} className="rounded-lg border border-primary bg-primary-soft px-3 py-2 text-sm font-semibold text-ink disabled:opacity-50">
+              {ready ? 'Avvia ora' : 'Prepara adesso'}
+            </button>
+            <button type="button" disabled={busy || !status?.sizes?.total} onClick={remove} className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-muted hover:text-ink disabled:opacity-50">
+              Rimuovi (libera spazio)
+            </button>
+          </div>
+          {state ? (
+            <div role="status" className={`text-xs ${state.error ? 'text-danger' : 'text-muted'}`}>
+              {state.pct != null && !state.error ? (
+                <progress className="mb-1 block h-1.5 w-full" max={100} value={state.pct} />
+              ) : null}
+              {state.text}
+            </div>
+          ) : null}
+        </div>
+      )}
+      <label className="flex cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          checked={form.paddleLayout !== false}
+          onChange={(e) => set('paddleLayout')({ target: { value: e.target.checked } })}
+          className="mt-0.5 size-4 accent-primary"
+        />
+        <span>
+          <span className="block text-sm font-medium text-ink">Riconosci prima l’impaginazione</span>
+          <span className="block text-xs leading-relaxed text-faint">
+            Un piccolo modello (65 MB, scaricato una volta) trova titoli, paragrafi, note e figure;
+            poi ogni zona viene letta da sola. Consigliato.
+          </span>
+        </span>
+      </label>
+    </>
   );
 }
 

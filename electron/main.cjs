@@ -1012,6 +1012,7 @@ if (!app.requestSingleInstanceLock()) {
     serveApp();
     enableCorsBypass();
     registerDesktopIpc();
+    require('./llamacpp.cjs').register({ app, ipcMain, assertTrustedRenderer });
     createWindow();
 
     app.on('activate', () => {

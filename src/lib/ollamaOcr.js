@@ -113,7 +113,7 @@ const GENERIC_TASKS = {
  * @param {{endpoint?:string, model?:string, imageDataUrl:string, task?:'text'|'table'|'formula'|'page', signal?:AbortSignal}} p
  * @returns {Promise<string>} testo grezzo
  */
-export async function ollamaRecognize({ endpoint, model, imageDataUrl, task = 'text', signal }) {
+export async function ollamaRecognize({ endpoint, model, imageDataUrl, task = 'text', signal, serverLabel = 'Ollama' }) {
   const target = String(endpoint || DEFAULT_LOCAL_ENDPOINT).trim();
   const name = String(model || DEFAULT_OLLAMA_OCR_MODEL).trim();
   const prompt = promptFor(name, task);
@@ -141,24 +141,26 @@ export async function ollamaRecognize({ endpoint, model, imageDataUrl, task = 't
   } catch (e) {
     if (e?.name === 'AbortError') throw e;
     const err = new Error(
-      `Ollama non è raggiungibile su ${target}. Avvialo (o installalo da Impostazioni → Sul computer). Dettaglio: ${e.message}`,
+      serverLabel === 'Ollama'
+        ? `Ollama non è raggiungibile su ${target}. Avvialo (o installalo da Impostazioni → Sul computer). Dettaglio: ${e.message}`
+        : `Il motore ${serverLabel} non è raggiungibile su ${target}: si è fermato? Riprova (si riavvia da solo). Dettaglio: ${e.message}`,
     );
     err.local = true;
     throw err;
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    const missing = res.status === 404 || /not found|pull/i.test(detail);
+    const missing = serverLabel === 'Ollama' && (res.status === 404 || /not found|pull/i.test(detail));
     // Il modello c'è ma Ollama non gli sa passare immagini (manca la parte
     // «visiva», mmproj): succede con PaddleOCR-VL su versioni di Ollama che
     // non lo supportano ancora del tutto.
-    const noVision = /image input is not supported|mmproj/i.test(detail);
+    const noVision = serverLabel === 'Ollama' && /image input is not supported|mmproj/i.test(detail);
     const err = new Error(
       missing
         ? `Il modello «${name}» non è scaricato in Ollama: installalo da Impostazioni → Lettura.`
         : noVision
           ? `Ollama non riesce a dare immagini al modello «${name}». Aggiorna Ollama all’ultima versione e riscarica il modello; se non basta, in Impostazioni → Lettura usa un modello di visione generico (es. gemma4:e4b) oppure PaddleOCR online.`
-          : `Ollama ha avuto un problema con la pagina: ${detail.slice(0, 300)}`,
+          : `${serverLabel} ha avuto un problema con la pagina: ${detail.slice(0, 300)}`,
     );
     err.local = true;
     throw err;
@@ -176,15 +178,17 @@ export async function ollamaRecognize({ endpoint, model, imageDataUrl, task = 't
  * OCR di una pagina intera via Ollama (senza analisi dell'impaginazione).
  * @returns {Promise<Array<{type:string,bbox:null,text:string}>>}
  */
-export async function ollamaOcrBlocks({ endpoint, model, imageDataUrl, onDetail, signal }) {
+export async function ollamaOcrBlocks({ endpoint, model, imageDataUrl, onDetail, signal, skipEnsure = false, serverLabel }) {
   const name = String(model || DEFAULT_OLLAMA_OCR_MODEL).trim();
-  await ensureOllamaModel({
-    endpoint,
-    model: name,
-    onProgress: (_t, pct) => onDetail?.(`scarico il modello di lettura (una volta sola): ${pct ?? 0}%`),
-    signal,
-  });
-  const text = await ollamaRecognize({ endpoint, model: name, imageDataUrl, task: 'page', signal });
+  if (!skipEnsure) {
+    await ensureOllamaModel({
+      endpoint,
+      model: name,
+      onProgress: (_t, pct) => onDetail?.(`scarico il modello di lettura (una volta sola): ${pct ?? 0}%`),
+      signal,
+    });
+  }
+  const text = await ollamaRecognize({ endpoint, model: name, imageDataUrl, task: 'page', signal, serverLabel });
   if (!text) {
     const err = new Error(`Il modello «${name}» non ha restituito testo per questa pagina.`);
     err.local = true;

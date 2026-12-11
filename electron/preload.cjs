@@ -16,6 +16,14 @@ contextBridge.exposeInMainWorld('scanConverterDesktop', Object.freeze({
     ipcRenderer.on('desktop:paddle:log', listener);
     return () => ipcRenderer.removeListener('desktop:paddle:log', listener);
   },
+  llamacppStatus: () => ipcRenderer.invoke('desktop:llamacpp:status'),
+  llamacppEnsure: (request) => ipcRenderer.invoke('desktop:llamacpp:ensure', request),
+  llamacppRemove: () => ipcRenderer.invoke('desktop:llamacpp:remove'),
+  onLlamacppProgress: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('desktop:llamacpp:progress', listener);
+    return () => ipcRenderer.removeListener('desktop:llamacpp:progress', listener);
+  },
   updateCheck: () => ipcRenderer.invoke('desktop:update:check'),
   updateInstall: () => ipcRenderer.invoke('desktop:update:install'),
   onUpdateProgress: (callback) => {

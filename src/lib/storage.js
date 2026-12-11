@@ -271,7 +271,7 @@ export function loadSettings() {
     useHeadingSize: readBool(KEYS.useHeadingSize, DEFAULTS.useHeadingSize),
     localEndpoint: read(KEYS.localEndpoint, DEFAULTS.localEndpoint),
     localOcrEndpoint: read(KEYS.localOcrEndpoint, DEFAULTS.localOcrEndpoint),
-    paddleMode: ['local', 'ollama'].includes(read(KEYS.paddleMode, DEFAULTS.paddleMode))
+    paddleMode: ['local', 'ollama', 'llamacpp'].includes(read(KEYS.paddleMode, DEFAULTS.paddleMode))
       ? read(KEYS.paddleMode, DEFAULTS.paddleMode)
       : 'online',
     // La vecchia versione comunitaria (MedAIBase) non passa le immagini al
@@ -407,7 +407,7 @@ export function saveSettings(s) {
   write(KEYS.useHeadingSize, s.useHeadingSize === false ? '0' : '1');
   write(KEYS.localEndpoint, s.localEndpoint?.trim() || DEFAULTS.localEndpoint);
   write(KEYS.localOcrEndpoint, s.localOcrEndpoint?.trim() || DEFAULTS.localOcrEndpoint);
-  write(KEYS.paddleMode, ['local', 'ollama'].includes(s.paddleMode) ? s.paddleMode : 'online');
+  write(KEYS.paddleMode, ['local', 'ollama', 'llamacpp'].includes(s.paddleMode) ? s.paddleMode : 'online');
   write(KEYS.paddleOllamaModel, s.paddleOllamaModel?.trim() || DEFAULTS.paddleOllamaModel);
   write(KEYS.paddleLayout, s.paddleLayout === false ? '0' : '1');
   write(KEYS.paddleUrl, s.paddleUrl?.trim() || '');

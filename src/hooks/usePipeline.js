@@ -13,6 +13,7 @@ import { localOcrBlocks } from '../lib/local.js';
 import { paddleOcrBlocks } from '../lib/paddle.js';
 import { ollamaOcrBlocks } from '../lib/ollamaOcr.js';
 import { layoutOcrBlocks } from '../lib/layoutOcr.js';
+import { ensureLlamacpp, LLAMACPP_MODEL, LLAMACPP_LABEL } from '../lib/llamacpp.js';
 import { fixTypstBullets, normalizeOcrBullets } from '../lib/bullets.js';
 import { italianTypography } from '../lib/typography.js';
 import { cleanupBook } from '../lib/bookCleanup.js';
@@ -1358,6 +1359,7 @@ export function usePipeline(settings) {
       // Due pagine in RAM invece di una: il libro intero resta fuori.
       const prefetch = (i) => (i < total ? Promise.resolve(pageAt(i)).catch(() => null) : null);
       let attesa = null;
+      let llamaEndpoint = null; // llama.cpp: preparato una volta per esecuzione
       for (let i = s.ocr.done; i < total; i++) {
         setOcrProgress({ done: i, total });
         const label = total > 1 ? `OCR pagina ${i + 1}/${total}` : 'Estrazione testo';
@@ -1401,7 +1403,33 @@ export function usePipeline(settings) {
                 )
               : ocr.engine === 'paddle'
               ? await withRetry(
-                  () =>
+                  async () => {
+                    if (settings.paddleMode === 'llamacpp') {
+                      // Una preparazione per esecuzione: poi l'endpoint resta quello.
+                      llamaEndpoint ||= ensureLlamacpp({
+                        onProgress: (p) => setDetail(`${label} · preparo il motore di lettura: ${p.pct ?? 0}%`),
+                      });
+                      const endpoint = await llamaEndpoint.catch((e) => {
+                        llamaEndpoint = null;
+                        throw e;
+                      });
+                      const common = {
+                        endpoint,
+                        model: LLAMACPP_MODEL,
+                        imageDataUrl: dataUrl,
+                        onDetail: (msg) => setDetail(`${label} · ${msg}`),
+                        signal,
+                        skipEnsure: true,
+                        serverLabel: LLAMACPP_LABEL,
+                      };
+                      try {
+                        return settings.paddleLayout !== false ? await layoutOcrBlocks(common) : await ollamaOcrBlocks(common);
+                      } catch (e) {
+                        llamaEndpoint = null; // al tentativo dopo riparte il motore, se si è fermato
+                        throw e;
+                      }
+                    }
+                    return (
                     settings.paddleMode === 'ollama' && settings.paddleLayout !== false
                       ? layoutOcrBlocks({
                           endpoint: settings.localEndpoint,
@@ -1425,7 +1453,9 @@ export function usePipeline(settings) {
                       endpoint: settings.paddleLocalEndpoint,
                       imageDataUrl: dataUrl,
                       signal,
-                    }),
+                    })
+                    );
+                  },
                   signal,
                   onWait,
                 )
