@@ -101,6 +101,74 @@ export async function pullOllamaModel({ endpoint, model, onProgress, signal }) {
   }
 }
 
+/*
+  Versioni sostituite: quando si scarica un modello che corrisponde a `when`,
+  quelle installate che corrispondono a uno dei `superseded` si possono togliere
+  per liberare disco. Per aggiungere una sostituzione basta una riga qui.
+*/
+export const SUPERSEDED_MODELS = [
+  {
+    when: /PaddleOCR-VL-1\.8/i,
+    superseded: [
+      /^MedAIBase\/PaddleOCR-VL/i,
+      /PaddleOCR-VL-1\.[0-7]\b|PaddleOCR-VL-1\.6-GGUF|PaddleOCR-VL-1\.5/i,
+    ],
+  },
+];
+
+/**
+ * Dopo un download riuscito toglie da Ollama le versioni sostituite (qualsiasi tag).
+ * Non lancia mai: gli errori finiscono in `failed`.
+ * @returns {Promise<{removed:{name:string,size:number}[], failed:{name:string,error:string}[]}>}
+ */
+export async function removeSupersededModels({ endpoint, model, onProgress } = {}) {
+  const removed = [];
+  const failed = [];
+  const rules = SUPERSEDED_MODELS.filter((r) => r.when.test(String(model)));
+  if (!rules.length) return { removed, failed };
+  const base = ollamaBase(endpoint);
+  let installed;
+  try {
+    const res = await fetch(`${base}/api/tags`);
+    if (!res.ok) throw new Error(`Ollama ha risposto ${res.status}.`);
+    installed = ((await res.json())?.models || [])
+      .map((m) => ({ name: m.name || m.model, size: Number(m.size) || 0 }))
+      .filter((m) => m.name);
+  } catch (e) {
+    failed.push({ name: '', error: e.message });
+    return { removed, failed };
+  }
+  const old = installed.filter(
+    (m) => !sameModel(m.name, model) && !rules.some((r) => r.when.test(m.name)) &&
+      rules.some((r) => r.superseded.some((re) => re.test(m.name))),
+  );
+  for (const m of old) {
+    try {
+      onProgress?.(`Rimuovo la versione precedente ${m.name}…`);
+      const res = await fetch(`${base}/api/delete`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        // «model» nelle versioni recenti, «name» in quelle vecchie.
+        body: JSON.stringify({ model: m.name, name: m.name }),
+      });
+      if (res.ok) removed.push(m);
+      else if (res.status !== 404) failed.push({ name: m.name, error: `Ollama ha risposto ${res.status}.` });
+    } catch (e) {
+      failed.push({ name: m.name, error: e.message });
+    }
+  }
+  return { removed, failed };
+}
+
+/** Messaggio italiano per le versioni rimosse (vuoto se nessuna). */
+export function describeRemoved(removed) {
+  if (!removed?.length) return '';
+  const bytes = removed.reduce((a, m) => a + (m.size || 0), 0);
+  const gb = bytes ? `: liberati circa ${(bytes / 1e9).toFixed(1).replace('.', ',')} GB` : '';
+  const names = removed.map((m) => m.name).join(', ');
+  return `${removed.length > 1 ? 'Rimosse le versioni precedenti' : 'Rimossa la versione precedente'} (${names})${gb}`;
+}
+
 // Controlli già superati (endpoint + modello): niente richiesta a ogni pagina.
 const verifiedModels = new Set();
 
@@ -138,6 +206,7 @@ export async function ensureOllamaModel({ endpoint, model, onProgress, signal })
       err.local = true;
       throw err;
     }
+    await removeSupersededModels({ endpoint, model, onProgress });
   }
   verifiedModels.add(key);
 }

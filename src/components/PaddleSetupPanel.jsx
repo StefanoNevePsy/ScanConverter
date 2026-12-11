@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildCommand, chooseFolder, detectPlatform, probe, readLocalSetup, suggestedRoot } from '../lib/localSetup.js';
 import { paddleHealthUrl } from '../lib/paddle.js';
-import { pullOllamaModel } from '../lib/ollamaModels.js';
+import { pullOllamaModel, removeSupersededModels, describeRemoved } from '../lib/ollamaModels.js';
 
 /*
   PaddleOCR-VL: scelta fra servizio online gratuito e installazione locale.
@@ -92,7 +92,9 @@ function OllamaFields({ form, set, defaults }) {
         model,
         onProgress: (text, pct) => setState({ text, pct }),
       });
-      setState({ text: 'Installato: puoi usarlo.', pct: 100 });
+      const { removed } = await removeSupersededModels({ endpoint: form.localEndpoint, model });
+      const freed = describeRemoved(removed);
+      setState({ text: freed ? `Installato: puoi usarlo. ${freed}.` : 'Installato: puoi usarlo.', pct: 100 });
     } catch (e) {
       setState({ text: e.message, error: true });
     }

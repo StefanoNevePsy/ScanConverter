@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listLocalModels } from '../lib/local.js';
-import { RECOMMENDED_MODELS, pullOllamaModel } from '../lib/ollamaModels.js';
+import { RECOMMENDED_MODELS, pullOllamaModel, removeSupersededModels, describeRemoved } from '../lib/ollamaModels.js';
 
 /*
   Modelli consigliati per Ollama, installabili con un pulsante.
@@ -39,7 +39,9 @@ export default function OllamaModels({ endpoint, onUse, root }) {
         model: name,
         onProgress: (text, pct) => setProgress((p) => ({ ...p, [name]: { text, pct } })),
       });
-      setProgress((p) => ({ ...p, [name]: { text: 'Installato.', pct: 100 } }));
+      const { removed } = await removeSupersededModels({ endpoint, model: name });
+      const freed = describeRemoved(removed);
+      setProgress((p) => ({ ...p, [name]: { text: freed ? `Installato. ${freed}.` : 'Installato.', pct: 100 } }));
       await refresh();
     } catch (e) {
       setProgress((p) => ({ ...p, [name]: { text: e.message, error: true } }));
