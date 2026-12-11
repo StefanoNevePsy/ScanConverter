@@ -536,25 +536,37 @@ async function checkForUpdate() {
   const current = app.getVersion();
   if (!app.isPackaged) return { available: false, dev: true, current };
   try {
-    const response = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+    // Anche le pre-release (build di prova dai branch): si prende la versione più alta.
+    const response = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=30`, {
       headers: { 'User-Agent': 'ScanConverter-Updater', Accept: 'application/vnd.github+json' },
     });
     if (!response.ok) return { available: false, current, error: `GitHub ha risposto ${response.status}.` };
-    const release = await response.json();
-    const latest = parseVersion(release.tag_name);
+    const releases = await response.json();
     const here = parseVersion(current);
-    if (!latest || !here) return { available: false, current, error: 'Versione non riconosciuta.' };
-    const latestText = latest.join('.');
-    if (compareVersions(latest, here) <= 0) return { available: false, current, latest: latestText };
-    const asset = pickUpdateAsset(release.assets);
-    if (!asset) return { available: false, current, latest: latestText, error: 'Nessun file adatto a questo computer nella release.' };
-    return {
-      available: true,
-      current,
-      latest: latestText,
-      notes: String(release.body || '').slice(0, 1500),
-      asset,
-    };
+    if (!here || !Array.isArray(releases)) return { available: false, current, error: 'Versione non riconosciuta.' };
+    const candidates = releases
+      .filter((r) => r && !r.draft && /^v\d+\.\d+\.\d+$/.test(String(r.tag_name || '')))
+      .map((r) => ({ release: r, version: parseVersion(r.tag_name) }))
+      .sort((a, b) => compareVersions(b.version, a.version));
+    if (!candidates.length) return { available: false, current };
+    const top = candidates[0].version.join('.');
+    if (compareVersions(candidates[0].version, here) <= 0) return { available: false, current, latest: top };
+    // Il più alto che ha il file per questo computer (es. una build solo Windows si salta su Mac).
+    for (const { release, version } of candidates) {
+      if (compareVersions(version, here) <= 0) break;
+      const asset = pickUpdateAsset(release.assets);
+      if (!asset) continue;
+      return {
+        available: true,
+        current,
+        latest: version.join('.'),
+        prerelease: Boolean(release.prerelease),
+        name: String(release.name || '').slice(0, 200),
+        notes: String(release.body || '').slice(0, 1500),
+        asset,
+      };
+    }
+    return { available: false, current, latest: top, error: 'Nessun file adatto a questo computer nella release.' };
   } catch (error) {
     return { available: false, current, error: 'Impossibile controllare gli aggiornamenti: sei online?' };
   }

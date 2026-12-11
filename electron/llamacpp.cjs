@@ -12,7 +12,7 @@ const fs = require('fs');
 const net = require('net');
 const { spawn, execFile } = require('child_process');
 
-const RELEASES_API = 'https://api.github.com/repos/ggml-org/llama.cpp/releases/latest';
+const RELEASES_API = 'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30';
 const hfFileUrl = (repo, file) => `https://huggingface.co/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`;
 const hfTreeUrl = (repo) => `https://huggingface.co/api/models/${repo}/tree/main?recursive=true`;
 const CATALOG = require('./llamacpp-catalog.json').models;
@@ -28,18 +28,34 @@ const PREFERRED_PORT = 11500;
 /** Piattaforme per cui esiste un pacchetto (altre, es. Windows CUDA, in arrivo). */
 function platformSupport(platform = process.platform, arch = process.arch) {
   if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64')) {
-    return { supported: true, pattern: arch === 'arm64' ? /bin-macos-arm64\.zip$/ : /bin-macos-x64\.zip$/ };
+    return { supported: true, pattern: arch === 'arm64' ? /bin-macos-arm64\.(tar\.gz|zip)$/ : /bin-macos-x64\.(tar\.gz|zip)$/ };
   }
   return { supported: false, pattern: null };
 }
 
-/** Dall'elenco della release di llama.cpp sceglie l'asset giusto. */
-function pickLlamaAsset(release, platform = process.platform, arch = process.arch) {
-  const { supported, pattern } = platformSupport(platform, arch);
-  if (!supported) return null;
+/** Da una singola release sceglie l'asset giusto (null se non c'è). */
+function pickAssetFromRelease(release, pattern) {
   const asset = (release?.assets || []).find((a) => pattern.test(String(a?.name || '')));
   if (!asset?.browser_download_url) return null;
   return { tag: String(release.tag_name || ''), name: asset.name, url: asset.browser_download_url, size: asset.size || 0 };
+}
+
+/**
+ * Dall'elenco delle release di llama.cpp (anche pre-release: i binari stanno
+ * nei tag «bNNNN», mentre «latest» può non avere file) prende la più recente
+ * che ha il pacchetto per questo computer. Accetta anche una sola release.
+ */
+function pickLlamaAsset(releases, platform = process.platform, arch = process.arch) {
+  const { supported, pattern } = platformSupport(platform, arch);
+  if (!supported) return null;
+  const list = (Array.isArray(releases) ? releases : [releases]).filter((r) => r && !r.draft);
+  const time = (r) => Date.parse(r.published_at || r.created_at || '') || 0;
+  const sorted = [...list].sort((a, b) => time(b) - time(a));
+  for (const r of sorted) {
+    const found = pickAssetFromRelease(r, pattern);
+    if (found) return found;
+  }
+  return null;
 }
 
 function llamaEndpoint(port) {
@@ -272,14 +288,15 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
         progress({ stage: 'server', pct: 100, text: 'installo il motore…' });
         fs.rmSync(dir, { recursive: true, force: true });
         fs.mkdirSync(dir, { recursive: true });
-        await run('ditto', ['-x', '-k', zip, dir]);
+        if (/\.zip$/i.test(asset.name)) await run('ditto', ['-x', '-k', zip, dir]);
+        else await run('tar', ['-xzf', zip, '-C', dir]);
         fs.rmSync(zip, { force: true });
         const bin = findServer(dir);
         if (!bin) throw new Error('Il pacchetto scaricato non contiene llama-server.');
         fs.chmodSync(bin, 0o755);
         await run('xattr', ['-dr', 'com.apple.quarantine', dir]).catch(() => {});
         fs.mkdirSync(root(), { recursive: true });
-        fs.writeFileSync(versionFile(), JSON.stringify({ tag: asset.tag, installedAt: Date.now() }));
+        fs.writeFileSync(versionFile(), JSON.stringify({ tag: asset.tag, installedAt: Date.now(), checked: true }));
       })().finally(() => {
         serverInstall = null;
       });
@@ -362,7 +379,11 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     const proc = spawn(
       bin,
       serverArgs({ modelPath: files.main, mmprojPath: files.mmproj, templatePath: files.template, port, ctx: entry.ctx }),
-      { cwd: path.dirname(bin), stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true },
+      {
+        cwd: path.dirname(bin),
+        // Le librerie (.dylib) stanno accanto al binario: @rpath le trova, la variabile è una rete di sicurezza.
+        env: { ...process.env, DYLD_LIBRARY_PATH: [path.dirname(bin), process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) },
+        stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true },
     );
     child = proc;
     proc.stderr.on('data', (c) => {
@@ -405,7 +426,11 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
   const prepare = async (entry, progress) => {
     // Alcuni modelli (Inkling) chiedono un llama.cpp recente: se quello
     // installato è più vecchio si riscarica l'ultima versione.
-    if (needsNewerServer(entry, readVersion()?.tag)) fs.rmSync(versionFile(), { force: true });
+    // Se il tag installato non è «bNNNN» si riscarica una volta e poi lo si accetta.
+    const v = readVersion();
+    if (v?.tag && (needsNewerServer(entry, v.tag) && !(Number.isNaN(buildNumber(v.tag)) && v.checked))) {
+      fs.rmSync(versionFile(), { force: true });
+    }
     await installServer(progress);
     await installModel(entry, progress);
   };

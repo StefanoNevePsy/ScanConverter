@@ -25,6 +25,36 @@ test('asset: macOS arm64 e x64, altre piattaforme no', () => {
   assert.equal(pickLlamaAsset({ assets: [] }, 'darwin', 'arm64'), null);
 });
 
+test('asset: elenco di release, la più recente con il pacchetto (anche pre-release)', () => {
+  const releases = [
+    { tag_name: 'v1.1.1', published_at: '2026-12-10T00:00:00Z', assets: [] },
+    {
+      tag_name: 'b12977',
+      prerelease: true,
+      published_at: '2026-12-09T00:00:00Z',
+      assets: [
+        { name: 'llama-b12977-bin-win-cpu-x64.zip', browser_download_url: 'https://x/win.zip' },
+        { name: 'llama-b12977-bin-macos-x64.tar.gz', browser_download_url: 'https://x/x64.tar.gz', size: 5 },
+        { name: 'llama-b12977-bin-macos-arm64.tar.gz', browser_download_url: 'https://x/arm.tar.gz', size: 7 },
+      ],
+    },
+    { tag_name: 'b12900', published_at: '2026-12-01T00:00:00Z', assets: [{ name: 'llama-b12900-bin-macos-arm64.tar.gz', browser_download_url: 'https://x/old.tar.gz' }] },
+  ];
+  const a = pickLlamaAsset(releases, 'darwin', 'arm64');
+  assert.equal(a.url, 'https://x/arm.tar.gz');
+  assert.equal(a.tag, 'b12977');
+  assert.equal(pickLlamaAsset(releases, 'darwin', 'x64').name, 'llama-b12977-bin-macos-x64.tar.gz');
+  assert.equal(pickLlamaAsset([releases[0]], 'darwin', 'arm64'), null);
+});
+
+test('numero di build dai tag', () => {
+  const { buildNumber, needsNewerServer } = require('../electron/llamacpp.cjs');
+  assert.equal(buildNumber('b12977'), 12977);
+  assert.ok(Number.isNaN(buildNumber('v1.1.1')));
+  assert.equal(needsNewerServer({ minBuild: 12611 }, 'b12977'), false);
+  assert.equal(needsNewerServer({ minBuild: 12611 }, 'b12000'), true);
+});
+
 test('endpoint e argomenti del server', () => {
   assert.equal(llamaEndpoint(11500), 'http://127.0.0.1:11500/v1/chat/completions');
   const a = serverArgs({ modelPath: 'm', mmprojPath: 'p', templatePath: 't', port: 11501 });

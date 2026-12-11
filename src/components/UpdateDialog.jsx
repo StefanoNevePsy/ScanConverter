@@ -27,7 +27,9 @@ export default function UpdateDialog({ update, onClose }) {
           <div>
             <h2 id="update-title" className="font-display text-xl text-ink">
               Aggiornamento {info?.latest}
+              {info?.prerelease && <span className="ml-2 align-middle text-xs font-normal text-muted">versione di prova</span>}
             </h2>
+            {info?.name && <p className="text-xs text-muted">{info.name}</p>}
             <p className="text-xs text-muted">Stai usando la versione {info?.current}.</p>
           </div>
           {!downloading && (

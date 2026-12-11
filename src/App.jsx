@@ -392,7 +392,7 @@ function TopBar({ keysReady, onOpenSettings, onDashboard, status, running, theme
               title="È disponibile una nuova versione"
             >
               <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-              <span className="whitespace-nowrap">Aggiornamento {update.info.latest}</span>
+              <span className="whitespace-nowrap">Aggiornamento {update.info.latest}{update.info.prerelease ? ' (versione di prova)' : ''}</span>
             </button>
           )}
           <button
