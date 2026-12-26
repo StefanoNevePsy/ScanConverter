@@ -20,7 +20,7 @@ Apri **Terminale**, incolla questa riga e premi Invio:
 curl -fsSL https://raw.githubusercontent.com/StefanoNevePsy/ScanConverter/claude/tauri-mac/tools/coreml-bench/compila.sh | bash
 ```
 
-Compila il programma sul tuo Mac e scarica i modelli (circa 800 MB) nella cartella
+Compila il programma sul tuo Mac e scarica i modelli (circa 1,1 GB) nella cartella
 `coreml-bench` dei Download, poi fa partire la prova breve. Se mancano gli strumenti di
 Apple per compilare si apre una finestra: premi «Installa», poi rilancia il comando.
 Serve macOS 15 o successivo. La prima volta Core ML prepara i modelli per il tuo chip:

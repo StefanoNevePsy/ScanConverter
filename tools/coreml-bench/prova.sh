@@ -4,8 +4,17 @@
 cd "$(dirname "$0")" || exit 1
 
 # Il confronto con la GPU usa llama-server e il modello già scaricati da ScanConverter.
-DATI="$HOME/Library/Application Support/com.scanconverter.mac"
-trova() { find "$DATI" "$HOME/Library/Application Support/ScanConverter" -name "$1" -type f 2>/dev/null | head -n 1; }
+DATI="$HOME/Library/Application Support/ScanConverter"
+# La cartella scelta nell'app per i modelli, se ce n'è una.
+SCELTA=""
+for f in paddle-root.json local-setup.json; do
+  [ -n "$SCELTA" ] || SCELTA="$(plutil -extract root raw -o - "$DATI/$f" 2>/dev/null)" || SCELTA=""
+done
+trova() {
+  for d in "$DATI/llamacpp" ${SCELTA:+"$SCELTA/llamacpp"}; do
+    [ -d "$d" ] && find "$d" -name "$1" -type f 2>/dev/null
+  done | head -n 1
+}
 SERVER="${LLAMA_SERVER:-$(trova llama-server)}"
 [ -n "$SERVER" ] || SERVER="$(command -v llama-server)"
 GGUF="${GGUF:-$(trova PaddleOCR-VL-1.8-GGUF.gguf)}"

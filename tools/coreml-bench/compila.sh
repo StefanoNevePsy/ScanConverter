@@ -29,7 +29,7 @@ main() {
   fi
 
   if [ ! -f refs/manifest.json ] || [ ! -d models ]; then
-    echo "→ scarico i modelli convertiti (circa 800 MB)"
+    echo "→ scarico i modelli convertiti (circa 1,1 GB)"
     curl -fL --retry 5 -C - --progress-bar -o modelli.tar "$repo/releases/download/prova-coreml/modelli.tar" \
       || basta "Scaricamento interrotto: rilancia lo stesso comando, riprende da qui."
     tar -xf modelli.tar
