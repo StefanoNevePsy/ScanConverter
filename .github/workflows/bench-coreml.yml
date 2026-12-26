@@ -80,11 +80,10 @@ jobs:
   mac:
     needs: modelli
     if: ${{ !cancelled() && (needs.modelli.result == 'success' || contains(github.event.head_commit.message, '[coreml-mac]')) }}
-    # Due tipi di Mac insieme: pubblica il primo che si libera.
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
