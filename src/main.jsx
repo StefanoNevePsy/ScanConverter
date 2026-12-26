@@ -1,3 +1,4 @@
+import './lib/tauriBridge.js';
 import '@fontsource/libre-caslon-display/latin-400.css';
 import '@fontsource/libre-caslon-text/latin-400.css';
 import '@fontsource/libre-caslon-text/latin-400-italic.css';
