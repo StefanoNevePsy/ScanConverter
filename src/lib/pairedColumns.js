@@ -23,6 +23,43 @@ function entries(block) {
 
 const cell = (text) => text.replace(/\|/g, '\\|');
 
+/**
+ * La prima o l'ultima coppia può restare fuori dalla tabella, in due riquadri
+ * suoi: due voci di una riga sola, alla stessa altezza, attaccate alla tabella.
+ */
+function growPairs(blocks) {
+  let out = blocks;
+  const middle = (b) => (b.bbox.ymin + b.bbox.ymax) / 2;
+  const single = (b) => b.type === 'Text' && b.bbox && b.text.length <= 90 && !b.text.includes('\n');
+  for (const { bbox, text } of blocks.filter((b) => b.type === 'Table' && b.bbox && /^\|\s*\|\s*\|\n/.test(b.text))) {
+    const [blank, dashes, ...rows] = text.split('\n');
+    const box = { ...bbox };
+    const pitch = height(box) / rows.length;
+    if (rows.length < 2) continue;
+    const taken = [];
+    for (let grown = true; grown;) {
+      grown = false;
+      for (const a of out.filter((b) => single(b) && !taken.includes(b) && Math.abs(b.bbox.xmin - box.xmin) < 0.02)) {
+        const above = box.ymin - middle(a);
+        const below = middle(a) - box.ymax;
+        if (!((above > 0 && above < pitch) || (below > 0 && below < pitch))) continue;
+        const b = out.find((c) => c !== a && single(c) && !taken.includes(c) && c.bbox.xmin > a.bbox.xmax
+          && c.bbox.xmin > box.xmin + 0.25 * (box.xmax - box.xmin) && c.bbox.xmin < box.xmax && Math.abs(middle(c) - middle(a)) < 0.4 * pitch);
+        if (!b) continue;
+        rows[above > 0 ? 'unshift' : 'push'](`| ${cell(a.text)} | ${cell(b.text)} |`);
+        taken.push(a, b);
+        box.ymin = Math.min(box.ymin, a.bbox.ymin, b.bbox.ymin);
+        box.ymax = Math.max(box.ymax, a.bbox.ymax, b.bbox.ymax);
+        grown = true;
+      }
+    }
+    if (!taken.length) continue;
+    out = out.filter((b) => !taken.includes(b))
+      .map((b) => (b.text === text && b.bbox === bbox ? { ...b, bbox: box, text: [blank, dashes, ...rows].join('\n') } : b));
+  }
+  return out;
+}
+
 /** @param {object[]} blocks in ordine di lettura */
 export function pairColumns(blocks) {
   const out = [...blocks];
@@ -54,17 +91,18 @@ export function pairColumns(blocks) {
       else if (a && (!b || a.y < b.y)) rows.push([left[i++].text, '']);
       else rows.push(['', rightLines[j++].text]);
     }
+    const box = {
+      xmin: Math.min(...lefts.map((b) => b.bbox.xmin)), xmax: r.xmax,
+      ymin: Math.min(r.ymin, ...lefts.map((b) => b.bbox.ymin)), ymax: Math.max(r.ymax, ...lefts.map((b) => b.bbox.ymax)),
+    };
     const table = {
       type: 'Table',
       order: Math.min(...lefts.map((b) => b.order ?? 0)),
-      bbox: {
-        xmin: Math.min(...lefts.map((b) => b.bbox.xmin)), xmax: r.xmax,
-        ymin: Math.min(r.ymin, ...lefts.map((b) => b.bbox.ymin)), ymax: Math.max(r.ymax, ...lefts.map((b) => b.bbox.ymax)),
-      },
+      bbox: box,
       text: ['|  |  |', '| --- | --- |', ...rows.map((row) => `| ${row.map(cell).join(' | ')} |`)].join('\n'),
     };
     out.splice(out.indexOf(lefts[0]), 1, table);
     for (const b of [...lefts.slice(1), right]) out.splice(out.indexOf(b), 1);
   }
-  return out;
+  return growPairs(out);
 }

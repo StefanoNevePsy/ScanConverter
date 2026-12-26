@@ -112,10 +112,18 @@ export function writingLines(rules, texts = []) {
     else groups.push([r]);
   }
   const real = groups.some((g) => g.length > 1);
+  // La prima riga con sopra la scrittura a mano è coperta da una zona di testo: stessa
+  // larghezza e stessa distanza delle altre, quindi va contata.
+  const hidden = (g) => {
+    if (g.length < 2) return 0;
+    const step = (mid(g.at(-1)) - mid(g[0])) / (g.length - 1);
+    return rules.some((r) => covered(r) && Math.abs(mid(g[0]) - mid(r) - step) < 0.25 * step
+      && Math.abs(r.xmin - g[0].xmin) < 0.02 && Math.abs(r.xmax - g[0].xmax) < 0.02) ? 1 : 0;
+  };
   return groups
     .filter((g) => g.length > 1 || (real && texts.some((t) => g[0].ymin - t.ymax > -0.005 && g[0].ymin - t.ymax < 0.05 && shared(t, g[0]) > 0)))
     .map((g) => ({
-      count: g.length,
+      count: g.length + hidden(g),
       bbox: {
         xmin: Math.min(...g.map((r) => r.xmin)), xmax: Math.max(...g.map((r) => r.xmax)),
         ymin: g[0].ymin, ymax: g.at(-1).ymax,

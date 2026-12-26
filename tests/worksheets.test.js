@@ -190,3 +190,23 @@ test('virgolette, elenchi col trattino e pallini vuoti', () => {
     ['1. uno', '2. due', '3. tre', '• Primi traumi', '• Situazioni']);
   assert.deepEqual(levelLists([t('25- anni'), t('o Maria')]).map((b) => b.text), ['25- anni', 'o Maria']);
 });
+
+test('la prima e l’ultima coppia in riquadri separati entrano nella tabella', () => {
+  const t = (order, x0, y0, x1, y1, text) => ({ type: 'Text', order, bbox: box(x0, y0, x1, y1), text });
+  const blocks = pairColumns([
+    t(0, 60, 80, 140, 92, 'Sbaglio sempre'), t(1, 60, 100, 200, 160, 'Sono sensibile\nDevo farcela\nNessuno capisce'),
+    t(2, 60, 168, 150, 180, 'Sono strano'), t(3, 320, 80, 420, 92, 'Sto imparando'),
+    t(4, 320, 100, 500, 160, 'È una risorsa\nPosso chiedere\nQualcuno può'), t(5, 320, 168, 480, 180, 'Funziono a modo mio'),
+    t(6, 60, 220, 400, 232, 'Altro testo'),
+  ]);
+  assert.deepEqual(blocks.map((b) => b.type), ['Table', 'Text']);
+  assert.deepEqual(blocks[0].text.split('\n').slice(2).map((l) => l.split('|')[1].trim()),
+    ['Sbaglio sempre', 'Sono sensibile', 'Devo farcela', 'Nessuno capisce', 'Sono strano']);
+  assert.match(blocks[0].text, /Sono strano \| Funziono a modo mio/);
+});
+
+test('la riga sotto la scrittura a mano si conta con le altre', () => {
+  const rules = [200, 225, 250].map((y) => box(60, y, 540, y + 2));
+  assert.deepEqual(writingLines(rules, [box(80, 180, 300, 210)]).map((g) => g.count), [3]);
+  assert.deepEqual(writingLines(rules, [box(60, 100, 300, 110)]).map((g) => g.count), [3]);
+});
