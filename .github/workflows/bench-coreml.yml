@@ -2,7 +2,8 @@ name: Banco prova Core ML
 
 # Converte i modelli (Linux), compila il programma di prova (Mac) e li mette
 # insieme in un artefatto scaricabile. Parte a mano o con «[coreml]» nel
-# messaggio dell'ultimo commit: scarica alcuni GB.
+# messaggio dell'ultimo commit: scarica alcuni GB. Con «[coreml-mac]» salta la
+# conversione e riusa gli ultimi modelli già pronti.
 
 on:
   workflow_dispatch:
@@ -12,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   modelli:
@@ -53,7 +55,8 @@ jobs:
 
   mac:
     needs: modelli
-    runs-on: macos-15
+    if: ${{ !cancelled() && (needs.modelli.result == 'success' || contains(github.event.head_commit.message, '[coreml-mac]')) }}
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - name: Macchina
@@ -72,10 +75,20 @@ jobs:
           swift build -c release
           codesign --force --sign - .build/release/coreml-bench
 
+      - name: Modelli già convertiti
+        id: pronti
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=coreml-modelli&per_page=10" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v4
         with:
           name: coreml-modelli
           path: ${{ runner.temp }}
+          run-id: ${{ steps.pronti.outputs.run }}
+          github-token: ${{ github.token }}
 
       - name: Cartella per l'utente
         run: |
