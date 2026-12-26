@@ -4,7 +4,8 @@ import { findRules, insertByPosition, missedLines, onlyRules, writingLines } fro
 import { pairColumns } from '../src/lib/pairedColumns.js';
 import { applyAreasToBlocks, paintAreas, AREA_IGNORE, AREA_IMAGE } from '../src/lib/pageAreas.js';
 import { joinRegionLines } from '../src/lib/layoutRegions.js';
-import { completeRegions, levelNumberedItems } from '../src/lib/layoutOcr.js';
+import { completeRegions } from '../src/lib/layoutOcr.js';
+import { levelBullets, levelNumberedItems, levelSiblingTitles } from '../src/lib/levelBlocks.js';
 import { buildStrictDocument } from '../src/lib/strict.js';
 import { assemblePage, makeFigureCounter } from '../src/lib/assemble.js';
 
@@ -139,6 +140,24 @@ test('un’area da ignorare toglie il testo ma non lo spazio per rispondere', ()
   const area = { x: 0.05, y: 0.2, w: 0.9, h: 0.15 };
   assert.deepEqual(applyAreasToBlocks(blocks, [{ ...area, kind: AREA_IGNORE }]).blocks.map((b) => b.type), ['Writing-lines']);
   assert.deepEqual(applyAreasToBlocks(blocks, [{ ...area, kind: AREA_IMAGE }]).blocks.map((b) => b.type), ['Picture']);
+});
+
+test('i titoli gemelli sono titoli tutti', () => {
+  const b = (type, text) => ({ type, text });
+  const days = [b('Section-header', 'Prima giornata'), b('Section-header', 'Seconda giornata')];
+  assert.equal(levelSiblingTitles([...days, b('Text', 'Terza giornata')])[2].type, 'Section-header');
+  assert.equal(levelSiblingTitles([...days, b('Text', 'Una frase qualunque.')])[2].type, 'Text');
+  const phases = [b('Text', 'FASE 4 - DESENSIBILIZZAZIONE: nuovi canali'), b('Section-header', 'FASE 5 - INSTALLAZIONE:'), b('Section-header', 'FASE 6')];
+  assert.equal(levelSiblingTitles(phases)[0].type, 'Section-header');
+});
+
+test('segni d’elenco letti in modi diversi diventano lo stesso elenco', () => {
+  const item = (text, i, x = 60) => ({ type: 'Text', order: i, text, bbox: box(x, 100 + i * 20, 300, 112 + i * 20) });
+  const read = levelBullets([item('Sintomi', 0), item('Caratteristiche', 1), item('a mano', 2, 400), item('& Insorgenza', 3), item('☑ L’ultima volta', 4)]);
+  assert.deepEqual(read.map((x) => x.text), ['• Sintomi', '• Caratteristiche', 'a mano', '• Insorgenza', '• L’ultima volta']);
+  const plain = ['Rapporto tra genitori', 'Scena tipica', 'Altro'].map((t, i) => item(t, i));
+  assert.deepEqual(levelBullets(plain), plain);
+  assert.equal(joinRegionLines('segua le mie dita (set di\n25-35 SBL) e poi', 'Text'), 'segua le mie dita (set di 25-35 SBL) e poi');
 });
 
 test('le domande numerate restano tutte testo; i capitoli numerati restano titoli', () => {

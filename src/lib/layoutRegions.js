@@ -274,10 +274,11 @@ export function cleanReaderText(text) {
 /** Un titolo non è un periodo: così lungo, o chiuso da una virgola, è testo. */
 export function readsLikeHeading(text) {
   const t = String(text || '').trim();
+  if ((t.match(/=/g) || []).length > 2) return false; // «0= Per niente 1= Un po’…» è una legenda
   return t.length <= 130 && !/[,;]$/.test(t) && !(t.length > 70 && /[.?]$/.test(t)) && !/^(?:[-–•✓☐]|\p{Ll})/u.test(t);
 }
 
-const STARTS_ENTRY = /^(?:[-–•·*✓☐☒→]\s*(?=\S)|\d{1,3}[.)-]\s*(?=\S)|[a-z]\)\s+|S[IÌ]\s+NO\b)/;
+const STARTS_ENTRY = /^(?:[-–•·*✓☐☒→]\s*(?=\S)|\d{1,3}(?:[.)]\s+|-\s+(?=\p{L}))|[a-z]\)\s+|S[IÌ]\s+NO\b)/u;
 
 /**
  * Testo letto da una zona → testo del blocco: righe unite, sillabazione a

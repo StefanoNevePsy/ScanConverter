@@ -23,6 +23,7 @@ import { loadImage, cropMasked } from './figures.js';
 import { detectLayout } from './layoutModel.js';
 import { cleanReaderText, cropPlan, joinRegionLines, planRegion, readsLikeHeading } from './layoutRegions.js';
 import { findRules, grayOf, insertByPosition, missedLines, onlyRules, writingLines } from './pageInk.js';
+import { levelBlocks } from './levelBlocks.js';
 import { pairColumns } from './pairedColumns.js';
 import { ollamaRecognize, DEFAULT_OLLAMA_OCR_MODEL } from './ollamaOcr.js';
 import { ensureOllamaModel } from './ollamaModels.js';
@@ -81,31 +82,6 @@ export function regionToBlock(region, plan, text) {
   if ((type === 'Title' || type === 'Section-header') && (AUTHORS_RE.test(body) || !readsLikeHeading(body))) type = 'Text';
   if (type === 'Formula' && !/^\$/.test(body)) body = `$$${body}$$`;
   return { ...base, type, text: body };
-}
-
-const ITEM_NUMBER = /^(\d{1,2})[.)]\s/;
-
-/**
- * Domande di un questionario: il modello ne prende qualcuna per titolo perché è
- * in grassetto. Se la domanda prima o quella dopo è testo, lo sono tutte.
- */
-export function levelNumberedItems(blocks) {
-  const numberOf = (b) => Number((String(b.text || '').match(ITEM_NUMBER) || [])[1]);
-  const plain = new Set(blocks.filter((b) => b.type === 'Text').map(numberOf).filter(Boolean));
-  if (!plain.size) return blocks;
-  // Dalla più vicina in poi: «4.» diventa testo per la «3.», poi «5.» per la «4.».
-  const out = [...blocks];
-  for (let changed = true; changed;) {
-    changed = false;
-    out.forEach((b, i) => {
-      const n = b.type === 'Section-header' ? numberOf(b) : 0;
-      if (!n || !(plain.has(n - 1) || plain.has(n + 1))) return;
-      out[i] = { ...b, type: 'Text' };
-      plain.add(n);
-      changed = true;
-    });
-  }
-  return out;
 }
 
 /**
@@ -178,5 +154,5 @@ export async function layoutOcrBlocks({ imageDataUrl, endpoint, model, onDetail,
     onDetail?.(`lettura delle zone ${done}/${toRead}…`);
     return regionToBlock(region, plan, text);
   });
-  return pairColumns(levelNumberedItems(blocks.filter(Boolean)));
+  return levelBlocks(pairColumns(blocks.filter(Boolean)));
 }
