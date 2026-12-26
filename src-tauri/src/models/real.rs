@@ -111,6 +111,20 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
+fn metal_libraries(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_dir() {
+            found.extend(metal_libraries(&path));
+        } else if name.contains("metal") {
+            found.push(name);
+        }
+    }
+    found
+}
+
 /// Lettura di un'immagine con la stessa richiesta di src/lib/ollamaOcr.js.
 async fn read_image(id: &str, prompt: &str) {
     let data = tempfile::tempdir().unwrap();
@@ -158,6 +172,9 @@ async fn read_image(id: &str, prompt: &str) {
     assert!(hits * 10 >= expected.len() * 8, "troppe parole perse");
 
     let root = data.path().join("llamacpp");
+    // Senza `ggml-tensor.metallib` accanto al programma, llama.cpp rinuncia in
+    // silenzio agli acceleratori della GPU M5.
+    println!("librerie Metal: {:?}", metal_libraries(&root));
     let pid = read_pid(&root.join("llama-server.pid"));
     assert!(process_exists(pid));
     first.release(&json!({ "lease": reply["lease"] }));

@@ -1,21 +1,83 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLayoutOutput, planRegion, joinRegionLines, LAYOUT_LABELS } from '../src/lib/layoutRegions.js';
+import {
+  cleanReaderText, cropPlan, parseLayoutOutput, planRegion, joinRegionLines, LAYOUT_LABELS,
+} from '../src/lib/layoutRegions.js';
 import { regionToBlock } from '../src/lib/layoutOcr.js';
 
 const L = (name) => LAYOUT_LABELS.indexOf(name);
 
+const row = (label, score, x0, y0, x1, y1) => [L(label), score, x0, y0, x1, y0, x1, y1, x0, y1];
+
 test('uscita del modello: soglia, doppioni, ordine di lettura, coordinate in frazioni', () => {
   // Dalla pagina 21 del Manuale SST: «CAPITOLO» proposto due volte.
   const rows = [
-    [L('doc_title'), 0.92, 463, 638, 1040, 864, 148],
-    [L('text'), 0.48, 645, 284, 862, 338, 123],
-    [L('header'), 0.29, 645, 284, 862, 338, 123],
-    [L('text'), 0.2, 0, 0, 10, 10, 1],
+    row('doc_title', 0.92, 463, 638, 1040, 864),
+    row('text', 0.48, 645, 284, 862, 338),
+    row('header', 0.36, 645, 284, 862, 338),
+    row('text', 0.2, 0, 0, 100, 100),
   ].flat();
   const regions = parseLayoutOutput(rows, 4, 1600, 2600);
   assert.deepEqual(regions.map((r) => r.label), ['text', 'doc_title']);
   assert.ok(Math.abs(regions[1].bbox.xmin - 463 / 1600) < 1e-6);
+});
+
+test('ordine di lettura dalla matrice del modello, non dalla posizione', () => {
+  const rows = [row('text', 0.9, 800, 100, 1500, 900), row('text', 0.9, 100, 200, 700, 900)].flat();
+  const before = new Float32Array(9);
+  before[2 * 3 + 0] = 4; // la zona della query 2 (sinistra) si legge prima della 0
+  before[0 * 3 + 2] = -4;
+  const regions = parseLayoutOutput(rows, 2, 1600, 1000, { queries: [0, 2], before });
+  assert.deepEqual(regions.map((r) => r.bbox.xmin < 0.4), [true, false]);
+  assert.deepEqual(regions.map((r) => r.order), [0, 1]);
+});
+
+test('zone annidate: niente viene letto due volte e niente si perde', () => {
+  // Titolo dentro il paragrafo che lo contiene: al paragrafo resta il resto.
+  const rows = [row('paragraph_title', 0.9, 100, 100, 600, 140), row('text', 0.6, 90, 95, 1500, 500)].flat();
+  const [title, body] = parseLayoutOutput(rows, 2, 1600, 1000);
+  assert.equal(title.label, 'paragraph_title');
+  assert.ok(body.bbox.ymin >= title.bbox.ymax);
+  // Frammento dentro un paragrafo più sicuro: già letto, si toglie.
+  const inner = [row('text', 0.9, 90, 95, 1500, 500), row('text', 0.5, 100, 200, 700, 240)].flat();
+  assert.equal(parseLayoutOutput(inner, 2, 1600, 1000).length, 1);
+});
+
+test('il margine del ritaglio non prende mezze righe delle zone vicine', () => {
+  const zone = (xmin, ymin, xmax, ymax) => ({ bbox: { xmin, ymin, xmax, ymax } });
+  const above = zone(0.1, 0.1, 0.9, 0.2);
+  const own = zone(0.1, 0.202, 0.9, 0.3);
+  const { box } = cropPlan(own, [above, own]);
+  assert.ok(box.ymin > 0.2 && box.ymin < 0.202);
+  const left = zone(0.1, 0.5, 0.5, 0.52);
+  const right = zone(0.503, 0.5, 0.9, 0.52);
+  assert.equal(cropPlan(left, [left, right]).hide.length, 1);
+});
+
+test('via ciò che il lettore aggiunge e sulla pagina non c’è', () => {
+  assert.equal(cleanReaderText('### Table - Percentage Scale Type: other\n0% 10%'), '0% 10%');
+  assert.equal(cleanReaderText('<figure>A logo with letters</figure>testo'), 'testo');
+  assert.equal(cleanReaderText('\\( \\square \\) Sì \\( \\bullet \\) No'), '☐ Sì • No');
+  assert.equal(cleanReaderText('Vada avanti su questo. '.repeat(30)), 'Vada avanti su questo.');
+  assert.equal(joinRegionLines(cleanReaderText('8. Hai vissuto con lui? SI NO se sì segna 1'), 'Text'), '8. Hai vissuto con lui?\nSI NO se sì segna 1');
+  assert.equal(cleanReaderText('molto molto bene'), 'molto molto bene');
+});
+
+test('«DES» centrato e grande è un titolo; una testatina normale no', () => {
+  const z = (label, xmin, ymin, xmax, ymax) => ({ label, bbox: { xmin, ymin, xmax, ymax } });
+  const body = [z('text', 0.1, 0.13, 0.3, 0.145), z('text', 0.1, 0.2, 0.9, 0.3), z('paragraph_title', 0.4, 0.17, 0.6, 0.185)];
+  const des = z('header', 0.47, 0.08, 0.53, 0.1);
+  assert.equal(planRegion(des, [des, ...body]).type, 'Title');
+  const doubtful = { ...z('header', 0.47, 0.08, 0.53, 0.095), maybeTitle: true };
+  assert.equal(planRegion(doubtful, [doubtful, ...body]).type, 'Title');
+  const running = z('header', 0.35, 0.05, 0.65, 0.063);
+  assert.equal(planRegion(running, [running, ...body]).action, 'skip');
+});
+
+test('un periodo intero non diventa un titolo', () => {
+  const block = (text) => regionToBlock({ bbox: {}, order: 0 }, { type: 'Section-header', action: 'read', task: 'text' }, text);
+  assert.equal(block('Espressione tipica della madre/padre - Quale immagine di suo padre/madre potrebbe rappresentare il suo disagio verso di lui?').type, 'Text');
+  assert.equal(block('Quali fattori hanno contribuito alla patologia?').type, 'Section-header');
 });
 
 test('piano per zona: testatine saltate, immagini piccole controllate', () => {

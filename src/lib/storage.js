@@ -108,7 +108,7 @@ export const DEFAULTS = {
   // Runtime dei modelli locali: 'llamacpp' (Mac, nell'app) o 'ollama'. Il
   // valore reale si ricava da defaultLocalRuntime() se non è mai stato scelto.
   localRuntime: '',
-  // Analisi dell'impaginazione (PP-DocLayoutV3 nell'app) prima della lettura.
+  // Analisi dell'impaginazione (PP-DocLayoutV4 nell'app) prima della lettura.
   paddleLayout: true,
   // Traduzione (fase separata, mai in sovrascrittura dell'originale).
   sourceLang: 'auto',

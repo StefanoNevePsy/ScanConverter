@@ -48,32 +48,52 @@ const LABELS = {
 /** Blocchi che esistono per la loro geometria anche senza testo. */
 const VISUAL = new Set(['Picture']);
 
+/** Griglia → tabella Markdown. Senza intestazione la prima riga è vuota: chi impagina non inventa grassetti. */
+function gridToMarkdown(rows, header) {
+  const width = Math.max(...rows.map((r) => r.length));
+  const line = (cells) => `| ${[...cells, ...Array(width - cells.length).fill('')].join(' | ')} |`;
+  const body = header ? rows.slice(1) : rows;
+  return [line(header ? rows[0] : []), line(Array(width).fill('---')), ...body.map(line)].join('\n');
+}
+
+const cellText = (text) => decodeEntities(text).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim();
+
 /**
- * Converte una tabella HTML (formato di PaddleOCR-VL) in tabella Markdown a
- * barre, che il resto della pipeline sa già leggere. Le celle unite
+ * Il formato grezzo di PaddleOCR-VL («Table Recognition:» senza il programma di
+ * Baidu attorno): `<fcel>` cella piena, `<ecel>` vuota, `<lcel>` unita alla
+ * precedente, `<ucel>` a quella sopra, `<xcel>` a entrambe, `<nl>` fine riga.
+ */
+function otslTableToMarkdown(source) {
+  const rows = [];
+  for (const row of source.split(/<nl>/i)) {
+    const cells = [...row.matchAll(/<([fel]cel|ucel|xcel|ched)>([^<]*(?:<(?!(?:[fel]cel|ucel|xcel|ched|nl)>)[^<]*)*)/gi)]
+      .map(([, , text]) => cellText(text));
+    if (cells.length) rows.push(cells);
+  }
+  return rows.length ? gridToMarkdown(rows, /<ched>/i.test(source)) : '';
+}
+
+/**
+ * Converte una tabella (HTML, o il formato grezzo di PaddleOCR-VL) in tabella
+ * Markdown a barre, che il resto della pipeline sa già leggere. Le celle unite
  * (`colspan`) diventano celle vuote: la griglia resta rettangolare.
  */
 export function htmlTableToMarkdown(html) {
   const source = String(html || '');
+  if (/<(?:[fel]cel|ucel|xcel|ched)>/i.test(source)) return otslTableToMarkdown(source);
   if (!/<t[dh][\s>]/i.test(source)) return source.trim();
   const rows = [];
   for (const row of source.match(/<tr[\s\S]*?<\/tr>/gi) || []) {
     const cells = [];
     for (const cell of row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) || []) {
       const span = Number((cell.match(/colspan\s*=\s*["']?(\d+)/i) || [])[1]) || 1;
-      const text = decodeEntities(cell.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))
-        .replace(/\s+/g, ' ')
-        .replace(/\|/g, '\\|')
-        .trim();
-      cells.push(text);
+      cells.push(cellText(cell.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')));
       for (let k = 1; k < span; k++) cells.push('');
     }
     if (cells.length) rows.push(cells);
   }
   if (!rows.length) return '';
-  const width = Math.max(...rows.map((r) => r.length));
-  const line = (cells) => `| ${[...cells, ...Array(width - cells.length).fill('')].join(' | ')} |`;
-  return [line(rows[0]), line(Array(width).fill('---')), ...rows.slice(1).map(line)].join('\n');
+  return gridToMarkdown(rows, /<th[\s>]/i.test((source.match(/<tr[\s\S]*?<\/tr>/i) || [''])[0]));
 }
 
 function decodeEntities(text) {

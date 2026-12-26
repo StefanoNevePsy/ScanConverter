@@ -1,16 +1,18 @@
 /*
-  Modello di impaginazione PP-DocLayoutV3, eseguito DENTRO l'app con
+  Modello di impaginazione PP-DocLayoutV4, eseguito DENTRO l'app con
   onnxruntime-web: scheda video (WebGPU) quando c'è, altrimenti processore
   (WebAssembly). Nessun programma da installare, nessun servizio esterno.
 
-  Il modello (65 MB, Apache 2.0) si scarica la prima volta e resta nella
+  Il modello (137 MB, Apache 2.0) si scarica la prima volta e resta nella
   cache del browser/dell'app: le volte successive si carica dal disco.
 */
 
 import { INPUT_SIZE, parseLayoutOutput, toInputTensor } from './layoutRegions.js';
 
+// Il file ufficiale con due conversioni ritoccate: quello di Baidu non parte su
+// WebGPU. Stessi pesi, stesse uscite.
 export const LAYOUT_MODEL_URL =
-  'https://huggingface.co/traceray/nexus-layout/resolve/main/pp-doclayoutv3-w16.onnx';
+  'https://huggingface.co/sinkect/PP-DocLayoutV4-ONNX-WebGPU/resolve/main/inference.onnx';
 const CACHE_NAME = 'scanconverter-models-v1';
 
 let sessionPromise = null;
@@ -18,12 +20,16 @@ let sessionPromise = null;
 /** Scarica (o legge dalla cache) il modello, con avanzamento in 0–100. */
 async function modelBytes(onProgress) {
   const cache = typeof caches !== 'undefined' ? await caches.open(CACHE_NAME).catch(() => null) : null;
+  // Il modello precedente (V3) non serve più: si libera lo spazio.
+  await cache?.keys().then((all) => Promise.all(
+    all.filter((r) => r.url !== LAYOUT_MODEL_URL).map((r) => cache.delete(r)),
+  )).catch(() => {});
   const cached = cache ? await cache.match(LAYOUT_MODEL_URL) : null;
   if (cached) return new Uint8Array(await cached.arrayBuffer());
 
   const res = await fetch(LAYOUT_MODEL_URL);
   if (!res.ok || !res.body) throw new Error(`Download del modello di impaginazione non riuscito (${res.status}).`);
-  const total = Number(res.headers.get('content-length')) || 65751638;
+  const total = Number(res.headers.get('content-length')) || 136864442;
   const reader = res.body.getReader();
   const chunks = [];
   let received = 0;
@@ -99,7 +105,10 @@ export async function detectLayout(img, { onProgress } = {}) {
     scale_factor: new ort.Tensor('float32', new Float32Array([S / h, S / w]), [1, 2]),
   });
   const names = s.outputNames;
-  const boxes = out[names[0]];
-  const count = out[names[1]] ? Number(out[names[1]].data[0]) : boxes.dims[0];
-  return parseLayoutOutput(boxes.data, Math.min(count, boxes.dims[0]), w, h);
+  // Uscite: riquadri, quanti sono, indice di ognuno, matrice «chi si legge prima».
+  const [boxes, count, queries, before] = names.map((n) => out[n]);
+  return parseLayoutOutput(boxes.data, Math.min(Number(count.data[0]), boxes.dims[0]), w, h, {
+    queries: queries.data,
+    before: before.data,
+  });
 }

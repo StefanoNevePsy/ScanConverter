@@ -61,3 +61,35 @@ export function cropToDataUrl(img, bbox, pad = 0.006) {
   ctx.drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/png');
 }
+
+/**
+ * Ritaglio da leggere, con i pezzi di zone vicine coperti dal colore della
+ * carta. Restituisce null se nel riquadro non c'è inchiostro.
+ * @param {HTMLImageElement} img
+ * @param {object} box      riquadro in frazioni di pagina
+ * @param {object[]} hide   riquadri da coprire, stesse coordinate
+ */
+export function cropMasked(img, box, hide = []) {
+  const W = img.naturalWidth || img.width;
+  const H = img.naturalHeight || img.height;
+  const x = Math.round(box.xmin * W);
+  const y = Math.round(box.ymin * H);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round((box.xmax - box.xmin) * W));
+  canvas.height = Math.max(1, Math.round((box.ymax - box.ymin) * H));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const histogram = new Uint32Array(256);
+  for (let i = 0; i < data.length; i += 4) histogram[(data[i] * 3 + data[i + 1] * 6 + data[i + 2]) / 10 | 0]++;
+  let paper = 255;
+  for (let seen = 0; paper > 0 && (seen += histogram[paper]) < data.length / 4 / 2;) paper--;
+  let ink = 0;
+  for (let v = 0; v < paper - 60; v++) ink += histogram[v];
+  if (ink < 12) return null;
+  ctx.fillStyle = `rgb(${paper},${paper},${paper})`;
+  for (const h of hide) {
+    ctx.fillRect(h.xmin * W - x, h.ymin * H - y, (h.xmax - h.xmin) * W, (h.ymax - h.ymin) * H);
+  }
+  return canvas.toDataURL('image/png');
+}

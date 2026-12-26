@@ -32,7 +32,20 @@ test('le tabelle HTML diventano tabelle Markdown rettangolari', () => {
   const md = htmlTableToMarkdown(
     '<table><tr><td colspan="2">Gruppo</td></tr><tr><td>a|b</td><td>&amp; c</td></tr></table>',
   );
-  assert.equal(md, '| Gruppo |  |\n| --- | --- |\n| a\\|b | & c |');
+  // Senza <th> la prima riga è una riga come le altre: intestazione vuota.
+  assert.equal(md, '|  |  |\n| --- | --- |\n| Gruppo |  |\n| a\\|b | & c |');
+  assert.match(htmlTableToMarkdown('<table><tr><th>A</th></tr><tr><td>b</td></tr></table>'), /^\| A \|\n\| --- \|\n\| b \|$/);
+});
+
+test('il formato grezzo di PaddleOCR-VL (llama.cpp) diventa una tabella', () => {
+  assert.equal(
+    htmlTableToMarkdown('<fcel>0%<fcel>10%<fcel>100%<nl>'),
+    '|  |  |  |\n| --- | --- | --- |\n| 0% | 10% | 100% |',
+  );
+  assert.equal(
+    htmlTableToMarkdown('<fcel>1.<fcel>a < b<ecel><nl><fcel>2.<fcel>unita<lcel><nl>'),
+    '|  |  |  |\n| --- | --- | --- |\n| 1. | a < b |  |\n| 2. | unita |  |',
+  );
 });
 
 test('senza elenco di blocchi si usa il Markdown della pagina', () => {

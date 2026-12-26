@@ -8,6 +8,8 @@
   Le pagine senza modifiche passano intatte (nessuna ricompressione).
 */
 
+import { paintAreas } from './pageAreas.js';
+
 /** Decodifica base64 → bytes dei primi `n` byte di un data URL. */
 function headBytes(dataUrl, n = 4096) {
   const comma = dataUrl.indexOf(',');
@@ -217,4 +219,28 @@ export async function preparePages(dataUrls, edits, onProgress) {
     out.push(...pages);
   }
   return out;
+}
+
+
+/**
+ * Copre con il colore della carta le aree che il lettore non deve vedere.
+ * Se non riesce LANCIA: proseguire manderebbe nel documento proprio ciò che
+ * l'utente ha escluso.
+ * @param {string} dataUrl
+ * @param {{x:number,y:number,w:number,h:number}[]} areas frazioni della pagina
+ */
+export async function paintPageAreas(dataUrl, areas) {
+  if (!areas?.length) return dataUrl;
+  const img = await loadImage(dataUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  paintAreas(image.data, canvas.width, canvas.height, areas);
+  ctx.putImageData(image, 0, 0);
+  return /^data:image\/jpe?g/i.test(dataUrl)
+    ? canvas.toDataURL('image/jpeg', 0.92)
+    : canvas.toDataURL('image/png');
 }

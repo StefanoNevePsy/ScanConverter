@@ -1,5 +1,5 @@
 /*
-  Analisi dell'impaginazione con PP-DocLayoutV3 — la parte che non dipende
+  Analisi dell'impaginazione con PP-DocLayoutV4 — la parte che non dipende
   dal motore di calcolo: lettura dell'uscita del modello, pulizia delle zone,
   traduzione nei tipi della pipeline, scelta di cosa far leggere all'OCR.
 
@@ -46,7 +46,7 @@ const TYPE_OF = {
 };
 
 /** Zone che non si leggono: arredo di pagina, formule dentro il testo. */
-const SKIP = new Set(['header', 'footer', 'number', 'inline_formula', 'formula_number']);
+const SKIP = new Set(['header', 'footer', 'number', 'inline_formula', 'formula_number', 'header_image', 'footer_image']);
 
 export const INPUT_SIZE = 800;
 
@@ -76,45 +76,126 @@ const iou = (a, b) => {
   return inter / (area(a) + area(b) - inter || 1);
 };
 
+const areaOf = (r) => Math.max(0, r.xmax - r.xmin) * Math.max(0, r.ymax - r.ymin);
+const overlapOf = (a, b) => areaOf({
+  xmin: Math.max(a.xmin, b.xmin), ymin: Math.max(a.ymin, b.ymin), xmax: Math.min(a.xmax, b.xmax), ymax: Math.min(a.ymax, b.ymax),
+});
+
 /**
  * Uscita grezza del modello → zone pulite e ordinate.
  *
  * - soglia bassa (0,35): sulle aperture di capitolo «CAPITOLO» e gli autori
  *   escono con sicurezza 0,45–0,48 e una soglia standard li perderebbe;
- * - la stessa zona proposta con due etichette (es. text 0,48 / header 0,29)
- *   resta una volta sola, con l'etichetta più sicura;
+ * - la stessa zona proposta con due etichette resta una volta sola, con
+ *   l'etichetta più sicura; una zona DENTRO un'altra non si legge due volte
+ *   (era l'origine delle frasi ripetute);
  * - coordinate in frazioni della pagina, ordine di lettura del modello.
  *
- * @param {Float32Array|number[]} data   righe [classe, punteggio, x1, y1, x2, y2, ordine]
+ * @param {Float32Array|number[]} data   righe [classe, punteggio, 4 angoli x,y]
  * @param {number} rows
  * @param {number} width   larghezza della pagina in pixel (coordinate del modello)
  * @param {number} height
+ * @param {{queries?:ArrayLike<number>, before?:ArrayLike<number>, threshold?:number}} [extra]
+ *   queries: indice di ogni riga nella matrice; before[i*300+j] > 0 = i si legge prima di j
  */
-export function parseLayoutOutput(data, rows, width, height, threshold = 0.35) {
+export function parseLayoutOutput(data, rows, width, height, { queries, before, threshold = 0.35 } = {}) {
+  const STEP = 10;
+  const clamp = (v) => Math.min(1, Math.max(0, v));
   const regions = [];
   for (let r = 0; r < rows; r++) {
-    const o = r * 7;
+    const o = r * STEP;
     const score = Number(data[o + 1]);
-    if (!(score >= threshold)) continue;
+    if (!(score >= 0.2)) continue;
     const label = LAYOUT_LABELS[Math.round(Number(data[o]))];
     if (!label) continue;
-    const clamp = (v) => Math.min(1, Math.max(0, v));
-    const box = {
-      xmin: clamp(Number(data[o + 2]) / width),
-      ymin: clamp(Number(data[o + 3]) / height),
-      xmax: clamp(Number(data[o + 4]) / width),
-      ymax: clamp(Number(data[o + 5]) / height),
-    };
-    if (box.xmax - box.xmin < 0.005 || box.ymax - box.ymin < 0.003) continue;
-    regions.push({ label, score, bbox: box, order: Number(data[o + 6]) });
+    const xs = [2, 4, 6, 8].map((k) => clamp(Number(data[o + k]) / width));
+    const ys = [3, 5, 7, 9].map((k) => clamp(Number(data[o + k]) / height));
+    const bbox = { xmin: Math.min(...xs), ymin: Math.min(...ys), xmax: Math.max(...xs), ymax: Math.max(...ys) };
+    if (bbox.xmax - bbox.xmin < 0.005 || bbox.ymax - bbox.ymin < 0.003) continue;
+    regions.push({ label, score, bbox, query: queries ? Number(queries[r]) : r });
   }
-  regions.sort((a, b) => b.score - a.score);
+  const kept = dropNested(regions.filter((r) => r.score >= threshold));
+  // Testatina per il modello, ma con il dubbio che sia un titolo: lo si tiene a mente.
+  for (const r of kept) {
+    r.maybeTitle = r.label === 'header'
+      && regions.some((o) => /title$/.test(o.label) && iou(o.bbox, r.bbox) > 0.7);
+  }
+  const size = before ? Math.round(Math.sqrt(before.length)) : 0;
+  const first = (a, b) => (before
+    ? Number(before[a.query * size + b.query]) > 0
+    : a.bbox.ymin < b.bbox.ymin || (a.bbox.ymin === b.bbox.ymin && a.bbox.xmin < b.bbox.xmin));
+  // Ogni zona vale quante ne precede: regge anche se qualche confronto si contraddice.
+  const wins = new Map(kept.map((a) => [a, kept.filter((b) => b !== a && first(a, b)).length]));
+  return kept
+    .sort((a, b) => wins.get(b) - wins.get(a) || a.bbox.ymin - b.bbox.ymin)
+    .map(({ label, score, bbox, maybeTitle }, order) => ({ label, score, bbox, order, ...(maybeTitle && { maybeTitle }) }));
+}
+
+/** Toglie doppioni e zone annidate, così nessuna riga viene letta due volte. */
+export function dropNested(regions) {
   const kept = [];
-  for (const r of regions) {
-    if (kept.some((k) => iou(k.bbox, r.bbox) > 0.7)) continue;
-    kept.push(r);
+  for (const r of [...regions].sort((a, b) => b.score - a.score)) {
+    let current = r;
+    for (const k of kept) {
+      const inter = overlapOf(k.bbox, current.bbox);
+      const small = Math.min(areaOf(k.bbox), areaOf(current.bbox));
+      if (iou(k.bbox, current.bbox) > 0.7) current = null;
+      else if (small && inter / small > 0.75) {
+        // Annidata nella più sicura: già letta. Se invece CONTIENE quella più
+        // sicura (un paragrafo col suo titolo), le resta la parte libera.
+        current = areaOf(current.bbox) <= areaOf(k.bbox) ? null : cutAway(current, k.bbox);
+      }
+      if (!current) break;
+    }
+    if (current) kept.push(current);
   }
-  return kept.sort((a, b) => a.order - b.order);
+  return kept;
+}
+
+/** La parte più alta di `region` sopra o sotto `box`; null se non resta una riga. */
+function cutAway(region, box) {
+  const above = Math.max(0, box.ymin - region.bbox.ymin);
+  const below = Math.max(0, region.bbox.ymax - box.ymax);
+  if (Math.max(above, below) < 0.008) return null;
+  return {
+    ...region,
+    bbox: below >= above ? { ...region.bbox, ymin: box.ymax } : { ...region.bbox, ymax: box.ymin },
+  };
+}
+
+/**
+ * Il ritaglio da leggere: un po' di margine attorno alla zona, ma MAI sopra le
+ * vicine. Una fetta della riga accanto, tagliata a metà, il lettore non la
+ * salta: la indovina, e nel documento finisce una frase che non esiste.
+ *
+ * @returns {{box:object, hide:object[]}} riquadro, e pezzi di altre zone da coprire
+ */
+export function cropPlan(region, all, pad = 0.006) {
+  const { bbox } = region;
+  const box = paddedBox(bbox, pad);
+  const hide = [];
+  for (const other of all) {
+    if (other === region) continue;
+    const o = other.bbox;
+    if (Math.min(o.xmax, box.xmax) <= Math.max(o.xmin, box.xmin)) continue;
+    const middle = (o.ymin + o.ymax) / 2;
+    const own = (bbox.ymin + bbox.ymax) / 2;
+    const sameBand = Math.min(o.ymax, bbox.ymax) - Math.max(o.ymin, bbox.ymin) > 0.5 * Math.min(o.ymax - o.ymin, bbox.ymax - bbox.ymin);
+    const spans = Math.min(o.xmax, bbox.xmax) - Math.max(o.xmin, bbox.xmin) > 0.6 * (bbox.xmax - bbox.xmin);
+    if (!sameBand && spans) {
+      // Vicina sopra o sotto: ci si ferma a metà dello spazio (o della sovrapposizione).
+      if (middle < own) box.ymin = Math.max(box.ymin, Math.min(own, (o.ymax + bbox.ymin) / 2));
+      else box.ymax = Math.min(box.ymax, Math.max(own, (o.ymin + bbox.ymax) / 2));
+    } else {
+      const part = {
+        xmin: Math.max(o.xmin, box.xmin), xmax: Math.min(o.xmax, box.xmax),
+        ymin: Math.max(o.ymin, box.ymin), ymax: Math.min(o.ymax, box.ymax),
+      };
+      // Solo ciò che sporge nel margine: quello che è davvero condiviso si legge.
+      if (part.ymax > part.ymin && overlapOf(part, bbox) < 0.25 * areaOf(part)) hide.push(part);
+    }
+  }
+  return { box, hide };
 }
 
 /**
@@ -126,7 +207,9 @@ export function parseLayoutOutput(data, rows, width, height, threshold = 0.35) {
  * - 'keep'  → figura: si conserva la geometria, niente testo;
  * - 'skip'  → arredo di pagina: non si legge nemmeno.
  */
-export function planRegion(region) {
+export function planRegion(region, all = []) {
+  if (isTitleInHeaderPlace(region, all)) return { type: 'Title', action: 'read', task: 'text' };
+  if (region.label === 'writing_lines') return { type: 'Writing-lines', action: 'lines' };
   const type = TYPE_OF[region.label] || 'Text';
   if (SKIP.has(region.label)) return { type, action: 'skip' };
   if (type === 'Picture') {
@@ -139,21 +222,87 @@ export function planRegion(region) {
 }
 
 /**
+ * «DES» in cima al questionario: sta dove stanno le testatine, ma è centrato e
+ * o il modello stesso ha il dubbio, o il corpo è più grande del testo. Una testatina vera non supera mai il testo.
+ */
+function isTitleInHeaderPlace(region, all) {
+  if (region.label !== 'header') return false;
+  const { xmin, xmax, ymin, ymax } = region.bbox;
+  if (Math.abs((xmin + xmax) / 2 - 0.5) > 0.06 || xmax - xmin > 0.6) return false;
+  if (all.some((r) => r.label === 'doc_title')) return false;
+  if (region.maybeTitle) return true;
+  const heights = all
+    .filter((r) => r.label === 'text' || r.label === 'paragraph_title')
+    .map((r) => r.bbox.ymax - r.bbox.ymin)
+    .sort((a, b) => a - b);
+  // Il quarto più basso delle zone è fatto di righe singole.
+  const line = heights[Math.floor(heights.length / 4)];
+  return Boolean(line) && line < 0.03 && ymax - ymin > 1.2 * line;
+}
+
+const SYMBOLS = {
+  bullet: '•', cdot: '·', square: '☐', Box: '☐', checkmark: '✓', boxtimes: '☒', rightarrow: '→', to: '→',
+  longrightarrow: '→', leftarrow: '←', leq: '≤', geq: '≥', times: '×', pm: '±', ldots: '…', dots: '…', cdots: '…',
+};
+
+/**
+ * Toglie dal testo letto ciò che sulla pagina non c'è: finti marcatori e
+ * didascalie inventate («### Table - … Type: other»), simboli scritti in
+ * LaTeX, e la stessa frase ripetuta all'infinito quando il lettore si incanta.
+ */
+export function cleanReaderText(text) {
+  const lines = String(text || '')
+    .replace(/<\|[^|>]*\|>/g, '')
+    .replace(/<figure[\s>][\s\S]*?(?:<\/figure>|$)/gi, '')
+    .replace(/<\/?(?:div|span|center|p|figcaption|img)\b[^>]*>/gi, '')
+    .replace(/(?:\\\(|\$)\s*\\([A-Za-z]+)\s*(?:\\\)|\$)/g, (all, name) => SYMBOLS[name] || all)
+    .split('\n')
+    .filter((l) => !/^\s*#{0,6}\s*(?:Table|Figure|Image|Chart)\s*[-–:].*\bType:\s*\w+/i.test(l))
+    .filter((l) => !/^\s*```/.test(l));
+  const out = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (t.length > 3 && out.length >= 2 && out.at(-1).trim() === t && out.at(-2).trim() === t) continue;
+    out.push(line);
+  }
+  return out.join('\n')
+    .replace(/^[.·]\s+(?=\p{Lu})/gmu, '') // un puntino di sporco sulla fotocopia
+    .replace(/([?.…])\s+(?=S[IÌ]\s+NO\b)/g, '$1\n') // le risposte sotto la domanda
+    .replace(/(.{8,120}?)(?:\s*\1){3,}/gs, '$1').trim();
+}
+
+/** Un titolo non è un periodo: così lungo, o chiuso da una virgola, è testo. */
+export function readsLikeHeading(text) {
+  const t = String(text || '').trim();
+  return t.length <= 130 && !/[,;]$/.test(t) && !(t.length > 70 && /[.?]$/.test(t)) && !/^(?:[-–•✓☐]|\p{Ll})/u.test(t);
+}
+
+const STARTS_ENTRY = /^(?:[-–•·*✓☐☒→]\s*(?=\S)|\d{1,3}[.)-]\s*(?=\S)|[a-z]\)\s+|S[IÌ]\s+NO\b)/;
+
+/**
  * Testo letto da una zona → testo del blocco: righe unite, sillabazione a
- * fine riga sciolta, spazi normalizzati. Gli elenchi restano su righe
- * separate (ogni voce è un'unità).
+ * fine riga sciolta, spazi normalizzati. L'a capo resta dove è voluto: fra le
+ * voci di un elenco, numerato o no, e dopo una riga che finisce ben prima del
+ * margine. Il resto è solo il testo che va a capo.
  */
 export function joinRegionLines(text, type) {
   const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (type === 'Table') return lines.join('\n');
+  const widest = Math.max(0, ...lines.map((l) => l.length));
+  const fresh = (l) => STARTS_ENTRY.test(l) || /^[«“"'(]?[\p{Lu}\d]/u.test(l);
+  const starts = lines.filter(fresh).length;
+  const isList = (lines.length >= 3 && widest <= 90 && starts >= 0.8 * lines.length)
+    || (lines.length === 2 && widest <= 40 && starts === 2);
   const out = [];
-  for (const line of lines) {
-    const listItem = /^(?:[-–•·*]\s+|\d{1,3}[.)]\s+|\\\(\\bullet\\\))/.test(line);
-    const prev = out[out.length - 1];
-    if (!prev || listItem) out.push(line);
+  lines.forEach((line, i) => {
+    const before = lines[i - 1];
+    const prev = out.at(-1);
+    const breaks = STARTS_ENTRY.test(line)
+      || (type === 'Text' && fresh(line) && !/-$/.test(before || '') && (isList || (before || '').length < 0.75 * widest));
+    if (!prev || breaks) out.push(line);
     else if (/[\p{L}]-$/u.test(prev) && /^[\p{Ll}]/u.test(line)) out[out.length - 1] = prev.slice(0, -1) + line;
     else out[out.length - 1] = `${prev} ${line}`;
-  }
+  });
   return out.join('\n').replace(/[ \t]{2,}/g, ' ').trim();
 }
 

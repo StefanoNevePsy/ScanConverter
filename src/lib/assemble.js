@@ -33,6 +33,10 @@ const isPageNumberText = (text) =>
 
 function isFootnoteBlock(b) {
   if (FOOTNOTE_TYPES.has(b?.type)) return true;
+  // `order` = zona classificata dal modello di impaginazione: se dice testo è
+  // testo. La regola sotto serve ai lettori che non distinguono le note, e
+  // scambiava per note le domande numerate in fondo a un questionario.
+  if (Number.isFinite(b?.order)) return false;
   if (b?.type !== 'Text' || !b?.bbox || (b.bbox.ymin ?? 0) < 0.7) return false;
   const text = String(b.text || '').trim();
   return NOTE_PREFIX_RE.test(text) || /^(?:[—–-]\s*(?:trad\.|traduzione\b))/iu.test(text);
@@ -91,7 +95,7 @@ export function isPageFurniture(b) {
     const nearNumberBottom = (b.bbox.ymin ?? 0) > 0.80;
     if (nearNumberTop || nearNumberBottom) return true;
   }
-  if (b.type !== 'Text') return false;
+  if (b.type !== 'Text' || Number.isFinite(b.order)) return false;
   if (text.length > 90) return false;
   const nearTop = (b.bbox.ymax ?? 1) < 0.09;
   const nearBottom = (b.bbox.ymin ?? 0) > 0.93;
@@ -151,6 +155,19 @@ export function headingMarkdown(b) {
     level = Math.min(6, prefix.split('.').filter(Boolean).length);
   }
   return `${'#'.repeat(level)} ${text}`;
+}
+
+const LIST_ROW = /^\s*(?:[-+*]|\d+[.)])\s+/;
+
+/**
+ * Gli a capo rimasti in una zona sono voluti (voci, righe brevi): in Markdown
+ * si scrivono con due spazi a fine riga, altrimenti diventano uno spazio.
+ */
+function keepLineBreaks(text) {
+  const rows = text.split('\n');
+  return rows
+    .map((row, i) => (i + 1 < rows.length && row.trim() && rows[i + 1].trim() && !(LIST_ROW.test(row) && LIST_ROW.test(rows[i + 1])) ? `${row}  ` : row))
+    .join('\n');
 }
 
 /** Marcatura semantica privata, poi convertita localmente in #footnote[…]. */
@@ -393,10 +410,13 @@ export async function assemblePage(blocks, pageDataUrl, figureCounter) {
       });
       // Segnaposto Markdown che l'LLM convertirà in #figure(image(...)).
       lines.push(`![${caption}](${path})`);
+    } else if (b.type === 'Writing-lines') {
+      lines.push(Array(b.count || 1).fill('_'.repeat(20)).join('\n'));
     } else if (CAPTION_TYPES.has(b.type)) {
       if (!b._used && b.text) lines.push(b.text);
     } else if (b.text) {
-      lines.push(normalizeOcrBullets(normalizeDialogue(headingMarkdown(b))));
+      const markdown = normalizeOcrBullets(normalizeDialogue(headingMarkdown(b)));
+      lines.push(Number.isFinite(b.order) && b.type === 'Text' ? keepLineBreaks(markdown) : markdown);
       if (!HEADING_LEVELS.has(b.type)) lastProseIndex = lines.length - 1;
     }
   }

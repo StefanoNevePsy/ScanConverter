@@ -193,7 +193,7 @@ function LlamacppFields({ form, set, bridge }) {
         <span>
           <span className="block text-sm font-medium text-ink">Riconosci prima l’impaginazione</span>
           <span className="block text-xs leading-relaxed text-faint">
-            Un piccolo modello (65 MB, scaricato una volta) trova titoli, paragrafi, note e figure;
+            Un piccolo modello (137 MB, scaricato una volta) trova titoli, paragrafi, note e figure;
             poi ogni zona viene letta da sola. Consigliato.
           </span>
         </span>
@@ -243,7 +243,7 @@ function OllamaFields({ form, set, defaults }) {
         <span>
           <span className="block text-sm font-medium text-ink">Riconosci prima l’impaginazione</span>
           <span className="block text-xs leading-relaxed text-faint">
-            Un piccolo modello (65 MB, scaricato una volta) trova titoli, paragrafi, note e figure;
+            Un piccolo modello (137 MB, scaricato una volta) trova titoli, paragrafi, note e figure;
             poi ogni zona viene letta da sola. Gerarchia più affidabile, testatine scartate,
             figure ritagliate. Consigliato.
           </span>

@@ -543,7 +543,10 @@ export function compareTokenSequences(source, output, maxDetails = 20) {
 function escapePlain(s) {
   return s
     .replace(/\\/g, '\\\\')
-    .replace(/([#$@\[\]])/g, '\\$1')
+    // Anche «*», «_» e «`» rimasti soli: per Typst aprono un'enfasi che non si
+    // chiude mai, e il documento intero non si compila.
+    .replace(/([#$@\[\]*_`])/g, '\\$1')
+    .replace(/(^|[^:])\/(?=[/*])/g, '$1\\/') // «//» e «/*» sarebbero commenti
     .replace(/</g, '\\<')
     .replace(/>/g, '\\>');
 }
@@ -562,6 +565,9 @@ export function inlineMarkdownToTypst(text) {
     return key;
   };
   let s = String(text || '');
+  // Spazi da compilare e caselle: disegnati, così restano della stessa misura.
+  s = s.replace(/_{3,}/g, (run) => hold(`#box(width: ${Math.min(24, Math.max(3, Math.round(run.length / 2)))}em, stroke: (bottom: 0.6pt))`));
+  s = s.replace(/[☐□]/gu, () => hold('#box(width: 0.75em, height: 0.75em, stroke: 0.6pt)'));
   s = s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/gu, (digits) =>
     hold(`#super[${[...digits].map((digit) => SUPERSCRIPT_DIGITS.get(digit)).join('')}]`));
   s = s.replace(/<footnote>([\s\S]*?)<\/footnote>/gi, (_, x) =>
@@ -595,12 +601,23 @@ function markdownTable(block) {
   if (!cells(lines[1]).every((c) => /^:?-{3,}:?$/.test(c))) return null;
   const head = cells(lines[0]);
   const rows = lines.slice(2).map(cells);
+  // Prima riga tutta vuota: la tabella non ha intestazione (scale, orari).
+  const headless = head.every((c) => !c);
+  const width = head.length;
+  const body = rows.map((r) => Array.from({ length: width }, (_, i) => r[i] || ''));
   const rendered = [
-    ...head.map((c) => `[*${inlineMarkdownToTypst(c)}*]`),
-    ...rows.flatMap((r) => Array.from({ length: head.length }, (_, i) =>
-      `[${inlineMarkdownToTypst(r[i] || '')}]`)),
+    ...(headless ? [] : head.map((c) => `[*${inlineMarkdownToTypst(c)}*]`)),
+    ...body.flatMap((r) => r.map((c) => `[${inlineMarkdownToTypst(c)}]`)),
   ];
-  return `#table(columns: ${head.length}, ${rendered.join(', ')})`;
+  // Una riga di valori brevi è una scala («0% 10% … 100%»): a tutta larghezza.
+  if (headless && body.length === 1 && width >= 4 && body[0].every((c) => c.length <= 6)) {
+    return `#table(columns: (1fr,) * ${width}, align: center, stroke: (y: 0.5pt), ${rendered.join(', ')})`;
+  }
+  // Le colonne di testo si dividono lo spazio; numeri e orari tengono il loro.
+  const longest = head.map((_, i) => Math.max(...[head, ...body].map((r) => r[i].length)));
+  const flexible = longest.some((n) => n > 40);
+  const columns = flexible ? `(${longest.map((n) => (n > 24 ? '1fr' : 'auto')).join(', ')}${width === 1 ? ',' : ''})` : width;
+  return `#table(columns: ${columns}, ${rendered.join(', ')})`;
 }
 
 function unwrapLatexCell(cell) {
@@ -984,6 +1001,11 @@ export function markdownToStrictTypst(markdown, plan = {}) {
       out.push(table);
       continue;
     }
+    if (/^(?:_{8,}\s*)+$/.test(block)) {
+      const count = block.split('\n').length;
+      out.push(`#pad(top: 1em, stack(spacing: 1.8em, ..range(${count}).map(_ => line(length: 100%, stroke: 0.6pt + luma(110)))))`);
+      continue;
+    }
     const heading = block.match(/^(#{1,6})\s+([\s\S]+)$/);
     if (heading && !heading[2].includes('\n')) {
       const level = headingLevelMap.get(blockId) || heading[1].length;
@@ -1023,13 +1045,14 @@ export function markdownToStrictTypst(markdown, plan = {}) {
     // paragrafo: il capoverso appartiene alla pagina in cui è cominciato.
     const pageMarks = [];
     const prose = lines
-      .map((line) => {
+      .map((line, i) => {
         const pageLine = line.trim().match(/^<!--\s*pagina\s+(\d+)\s*-->$/i);
         if (pageLine) {
           pageMarks.push(`// pagina ${pageLine[1]}`);
           return null;
         }
-        return inlineMarkdownToTypst(line);
+        const hardBreak = i + 1 < lines.length && /\S {2,}$/.test(line);
+        return inlineMarkdownToTypst(hardBreak ? line.trimEnd() : line) + (hardBreak ? ' \\' : '');
       })
       .filter((line) => line !== null)
       .join(' ')

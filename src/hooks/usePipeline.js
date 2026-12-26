@@ -41,7 +41,12 @@ import {
 import { typstDocumentPassages, typstPlainText } from '../lib/typstContent.js';
 import { extractPdfText } from '../lib/pdftext.js';
 import { hasPdfData, releaseDesktopPdf } from '../lib/desktop.js';
-import { isSpreadLike, preparePages, makeThumbnail, pageTargets } from '../lib/pagePrep.js';
+import {
+  isSpreadLike, preparePages, makeThumbnail, pageTargets, paintPageAreas,
+} from '../lib/pagePrep.js';
+import {
+  AREA_IGNORE, AREA_IMAGE, applyAreasToBlocks, coversWholePage, finalPageAreas, keepUserFigures,
+} from '../lib/pageAreas.js';
 import {
   chunkDocument,
   splitPreamble,
@@ -761,6 +766,9 @@ export function usePipeline(settings) {
         figCount: s.ocr.figCount,
         source: s.ocr.source || 'ocr',
         comparisons: s.ocr.comparisons || [],
+        // Aree da non leggere: devono valere anche alla ripresa.
+        areas: s.ocr.areas || null,
+        textAreas: s.ocr.textAreas || null,
       },
       styleHint: s.styleHint || null,
       layoutOptions: s.layoutOptions || null,
@@ -1367,6 +1375,31 @@ export function usePipeline(settings) {
         attesa = prefetch(i + 1);
         // Raddrizzamento (curvatura vicino alla rilegatura) e fondo schiarito:
         // l'OCR e i ritagli delle figure usano la pagina corretta.
+        const original = dataUrl;
+        const areas = s.ocr.areas?.[i] || [];
+        const clean = (url) => (settings.cleanPages !== false ? cleanPageImage(url) : url);
+        // Immagine da cui ritagliare le figure e immagine del PDF ricercabile:
+        // coincidono con quella letta se non ci sono aree escluse.
+        let figureImage = null;
+        let scanImage = null;
+        if (dataUrl && areas.length) {
+          try {
+            // Le aree si coprono PRIMA del raddrizzamento, per ogni lettore.
+            dataUrl = await paintPageAreas(original, areas);
+            // «Tieni come immagine»: la figura si ritaglia dalla pagina non
+            // coperta in quel punto (le aree «ignora» restano coperte).
+            if (areas.some((a) => a.kind === AREA_IMAGE)) {
+              figureImage = await clean(
+                await paintPageAreas(original, areas.filter((a) => a.kind === AREA_IGNORE)),
+              );
+            }
+            if (settings.formatWorkflow === 'scan') scanImage = await clean(original);
+          } catch (e) {
+            s.lastError = e.message || 'Impossibile escludere le aree dalla pagina.';
+            await persistOcr('ocr');
+            return 'error';
+          }
+        }
         if (dataUrl && settings.cleanPages !== false) {
           setDetail(total > 1 ? `${label} · raddrizzo la pagina…` : 'Raddrizzo la pagina…');
           dataUrl = await cleanPageImage(dataUrl);
@@ -1388,8 +1421,11 @@ export function usePipeline(settings) {
           // 'gemini': trascrizione multimodale, un blocco senza bbox.
           // 'nvidia': blocchi strutturati con bbox, figure e classi semantiche.
           const ocr = phaseConfig(settings, 'ocr');
+          // Pagina esclusa per intero: nessun lettore da disturbare.
           const blocks =
-            ocr.engine === 'local'
+            coversWholePage(areas)
+              ? []
+              : ocr.engine === 'local'
               ? await withRetry(
                   () =>
                     localOcrBlocks({
@@ -1503,7 +1539,10 @@ export function usePipeline(settings) {
             if (res.refined) s.ocr.tablesRefined = (s.ocr.tablesRefined || 0) + res.refined;
           }
           if (signal.aborted) return 'aborted';
-          const page = await assemblePage(pageBlocks, dataUrl, figCounter);
+          const excluded = applyAreasToBlocks(pageBlocks, areas);
+          pageBlocks = excluded.blocks;
+          const page = await assemblePage(pageBlocks, figureImage || dataUrl, figCounter);
+          page.figures = keepUserFigures(page.figures, pageBlocks, excluded.userBlocks);
           if (settings.formatWorkflow === 'strict' && settings.compareOcr) {
             if (!Array.isArray(s.ocr.comparisons)) s.ocr.comparisons = [];
             setDetail(`${label} · confronto con il secondo motore…`);
@@ -1563,8 +1602,9 @@ export function usePipeline(settings) {
           if (!Array.isArray(s.ocr.headingSizes)) s.ocr.headingSizes = [];
           s.ocr.headingSizes[i] = page.headingSizes || [];
           if (settings.formatWorkflow === 'scan') {
-            // La pagina raddrizzata resta: sarà l'immagine del PDF finale.
-            await savePage(`${s.id}~scan`, i, dataUrl);
+            // La pagina raddrizzata resta: sarà l'immagine del PDF finale,
+            // con le aree escluse ancora visibili (manca solo il loro testo).
+            await savePage(`${s.id}~scan`, i, scanImage || dataUrl);
             if (!Array.isArray(s.ocr.textAreas)) s.ocr.textAreas = [];
             s.ocr.textAreas[i] = textAreaOf(pageBlocks);
           }
@@ -1696,6 +1736,7 @@ export function usePipeline(settings) {
           figCount: 0,
           source: 'ocr',
           comparisons: new Array(count).fill(null),
+          areas: pagine.areas || null,
         },
         styleHint: undefined,
         lastError: '',
@@ -1743,8 +1784,9 @@ export function usePipeline(settings) {
           }
         }
         if (controller.signal.aborted) return;
+        const areas = finalPageAreas(edits, pending.count);
         await beginOcrSession(
-          { id: pending.id, count: total },
+          { id: pending.id, count: total, areas: areas.some(Boolean) ? areas : null },
           pending.fileName,
           controller.signal,
         );
@@ -1817,6 +1859,8 @@ export function usePipeline(settings) {
             figCount: meta.ocr.figCount || 0,
             source: meta.ocr.source || 'ocr',
             comparisons: meta.ocr.comparisons || new Array(meta.ocr.total).fill(null),
+            areas: meta.ocr.areas || null,
+            textAreas: meta.ocr.textAreas || undefined,
           },
           styleHint: meta.styleHint || undefined,
           layoutOptions: normalizeLayoutOptions(meta.layoutOptions || {}),
@@ -3815,7 +3859,10 @@ export function usePipeline(settings) {
         // pagine ruotate si raddrizzano col tasto ↻. La pipeline resta in
         // pausa finché l'utente non conferma.
         pendingPagesRef.current = { id: ingestId, count: thumbs.length, fileName: file.name };
-        setPageReview(thumbs);
+        setPageReview(thumbs.map((thumb) => ({
+          ...thumb,
+          load: () => getPage(ingestId, thumb.index),
+        })));
         setActiveStep(null);
         setDetail('Controlla rotazione e doppie pagine, poi avvia l’estrazione.');
         setPhase('pages');

@@ -1,0 +1,123 @@
+name: Banco prova Core ML
+
+# Converte i modelli (Linux), compila il programma di prova (Mac) e li mette
+# insieme in un artefatto scaricabile. Parte a mano o con «[coreml]» nel
+# messaggio dell'ultimo commit: scarica alcuni GB.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/tauri-mac
+
+permissions:
+  contents: read
+
+jobs:
+  modelli:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[coreml]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Dipendenze
+        run: |
+          sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+          pip install torch==2.7.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install coremltools==9.0 transformers==5.27.1 "numpy<2.4" safetensors pillow huggingface_hub scipy
+
+      - name: Conversione e riferimenti
+        working-directory: tools/coreml-bench/convert
+        run: |
+          python convert_layout.py --out "$RUNNER_TEMP/out/models"
+          python convert_vision.py --out "$RUNNER_TEMP/out/models"
+          python make_refs.py --out "$RUNNER_TEMP/out/refs"
+          cat "$RUNNER_TEMP"/out/models/*_status.json
+          du -sh "$RUNNER_TEMP"/out/*/*.mlpackage
+          test -d "$RUNNER_TEMP/out/models/vision.mlpackage"
+
+      - name: Impacchetta
+        run: tar -C "$RUNNER_TEMP/out" -cf "$RUNNER_TEMP/modelli.tar" models refs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coreml-modelli
+          path: ${{ runner.temp }}/modelli.tar
+          compression-level: 1
+          retention-days: 7
+
+  mac:
+    needs: modelli
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Macchina
+        run: |
+          sw_vers
+          uname -m
+          echo "RAM: $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
+          echo "Macchina virtuale: $(sysctl -n kern.hv_vmm_present)"
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - name: Compila
+        working-directory: tools/coreml-bench
+        run: |
+          swift build -c release
+          codesign --force --sign - .build/release/coreml-bench
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: coreml-modelli
+          path: ${{ runner.temp }}
+
+      - name: Cartella per l'utente
+        run: |
+          D="$RUNNER_TEMP/coreml-bench"
+          mkdir -p "$D"
+          tar -C "$D" -xf "$RUNNER_TEMP/modelli.tar"
+          rm "$RUNNER_TEMP/modelli.tar"
+          cp tools/coreml-bench/.build/release/coreml-bench tools/coreml-bench/prova.sh tools/coreml-bench/README.md "$D/"
+          chmod +x "$D/coreml-bench" "$D/prova.sh"
+          # ditto conserva i permessi di esecuzione (upload-artifact da solo no).
+          ditto -c -k --keepParent "$D" "$RUNNER_TEMP/coreml-bench.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coreml-bench-mac
+          path: ${{ runner.temp }}/coreml-bench.zip
+          compression-level: 0
+          retention-days: 30
+
+      - name: llama.cpp per il confronto
+        continue-on-error: true
+        run: |
+          brew install llama.cpp
+          base=https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/main
+          for f in PaddleOCR-VL-1.8-GGUF.gguf PaddleOCR-VL-1.8-GGUF-mmproj.gguf chat_template.jinja; do
+            curl -sSfL --retry 3 -o "$RUNNER_TEMP/$f" "$base/$f"
+          done
+
+      - name: Prova
+        env:
+          GGUF: ${{ runner.temp }}/PaddleOCR-VL-1.8-GGUF.gguf
+          MMPROJ: ${{ runner.temp }}/PaddleOCR-VL-1.8-GGUF-mmproj.gguf
+        run: |
+          rm "$RUNNER_TEMP/coreml-bench.zip"
+          "$RUNNER_TEMP/coreml-bench/prova.sh" | tee prova.log
+          test "${PIPESTATUS[0]}" = 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coreml-risultati-runner
+          path: |
+            prova.log
+            ${{ runner.temp }}/coreml-bench/risultati.json
+            ${{ runner.temp }}/coreml-bench/llama-server.log
