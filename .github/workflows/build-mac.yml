@@ -24,6 +24,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   # L'app per Mac è quella in Tauri: questo pulsante, che c'è anche sul branch

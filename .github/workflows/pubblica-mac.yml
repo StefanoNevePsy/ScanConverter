@@ -1,0 +1,48 @@
+name: Pubblica app Mac
+
+# Pubblica fra le Releases l'app già compilata, senza ricompilarla: un errore
+# qui non costa un'altra attesa per un Mac. La chiama la build; con
+# «[pubblica]» nel messaggio dell'ultimo commit riusa l'ultima compilata.
+
+on:
+  workflow_call:
+  push:
+    branches:
+      - claude/tauri-mac
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  pubblica:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[pubblica]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Trova l'app compilata
+        id: app
+        run: |
+          gh api "repos/$GH_REPO/actions/artifacts?name=scanconverter-mac-tauri&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not)][0].workflow_run | "run=\(.id)\nsha=\(.head_sha)"' | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: scanconverter-mac-tauri
+          path: release
+          run-id: ${{ steps.app.outputs.run }}
+          github-token: ${{ github.token }}
+
+      # Il tag va sul branch predefinito: sul commit di un branch con workflow
+      # diversi GitHub può rifiutarlo (403). L'app guarda solo numero e file.
+      - name: Pubblica
+        run: |
+          ls -la release
+          version=$(basename release/*-arm64-app.tar.gz | sed -E 's/^ScanConverter-(.*)-arm64-app\.tar\.gz$/\1/')
+          echo "$version" | grep -Eq '^0\.1\.[0-9]+$'
+          gh release create "v$version" release/* --prerelease --latest=false \
+            --title "ScanConverter $version — Mac (Tauri)" \
+            --notes "App per Mac con chip Apple, compilata da ${{ steps.app.outputs.sha }}."

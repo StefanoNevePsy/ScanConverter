@@ -12,7 +12,7 @@ on:
       - claude/tauri-mac
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -56,7 +56,12 @@ jobs:
   mac:
     needs: modelli
     if: ${{ !cancelled() && (needs.modelli.result == 'success' || contains(github.event.head_commit.message, '[coreml-mac]')) }}
-    runs-on: macos-15
+    # Due tipi di Mac insieme: pubblica il primo che si libera.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
       - name: Macchina
@@ -103,10 +108,19 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: coreml-bench-mac
+          name: coreml-bench-${{ matrix.runner }}
           path: ${{ runner.temp }}/coreml-bench.zip
           compression-level: 0
           retention-days: 30
+
+      - name: Pubblica il programma di prova
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view prova-coreml >/dev/null 2>&1 || gh release create prova-coreml --prerelease --latest=false \
+            --title "Prova Core ML (programma di misura)" --notes "Non è l'app: serve solo a misurare. Istruzioni nel README incluso." || true
+          gh release upload prova-coreml "$RUNNER_TEMP/coreml-bench.zip" --clobber
 
       - name: llama.cpp per il confronto
         continue-on-error: true
@@ -129,7 +143,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: coreml-risultati-runner
+          name: coreml-risultati-${{ matrix.runner }}
           path: |
             prova.log
             ${{ runner.temp }}/coreml-bench/risultati.json
