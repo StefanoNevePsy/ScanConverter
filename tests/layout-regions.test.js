@@ -43,6 +43,12 @@ test('zone annidate: niente viene letto due volte e niente si perde', () => {
   assert.equal(parseLayoutOutput(inner, 2, 1600, 1000).length, 1);
 });
 
+test('bibliografia: si leggono le voci, non il contenitore', () => {
+  const all = [row('reference', 0.98, 100, 80, 900, 500), row('reference_content', 0.9, 100, 80, 900, 280), row('reference_content', 0.9, 100, 300, 900, 500)];
+  assert.deepEqual(parseLayoutOutput(all.flat(), 3, 1000, 1000).map((r) => r.label), ['reference_content', 'reference_content']);
+  assert.deepEqual(parseLayoutOutput(all[0], 1, 1000, 1000).map((r) => r.label), ['reference']);
+});
+
 test('una scala vista a caselle resta una riga sola', () => {
   const cells = Array.from({ length: 9 }, (_, i) => row('text', 0.5, 200 + i * 130, 160, 250 + i * 130, 175));
   const rows = [...cells, row('text', 0.38, 190, 158, 1400, 178), row('text', 0.9, 100, 80, 1500, 140)];

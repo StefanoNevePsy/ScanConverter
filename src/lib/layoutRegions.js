@@ -114,7 +114,7 @@ export function parseLayoutOutput(data, rows, width, height, { queries, before, 
     if (bbox.xmax - bbox.xmin < 0.005 || bbox.ymax - bbox.ymin < 0.003) continue;
     regions.push({ label, score, bbox, query: queries ? Number(queries[r]) : r });
   }
-  const kept = dropNested(wholeScales(regions).filter((r) => r.score >= threshold));
+  const kept = dropNested(openReferences(wholeScales(regions).filter((r) => r.score >= threshold)));
   // Testatina per il modello, ma con il dubbio che sia un titolo: lo si tiene a mente.
   for (const r of kept) {
     r.maybeTitle = r.label === 'header'
@@ -148,6 +148,17 @@ function wholeScales(regions) {
   return regions
     .filter((r) => !cells.has(r))
     .map((r) => (bands.includes(r) ? { ...r, label: 'table', score: 1 + width(r) } : r));
+}
+
+/** La bibliografia è un contenitore: se le singole voci ci sono, si leggono quelle. */
+function openReferences(regions) {
+  const entries = regions.filter((r) => r.label === 'reference_content');
+  return regions.filter((r) => {
+    if (r.label !== 'reference') return true;
+    const inside = entries.filter((e) => overlapOf(e.bbox, r.bbox) > 0.75 * areaOf(e.bbox));
+    const covered = inside.reduce((sum, e) => sum + e.bbox.ymax - e.bbox.ymin, 0);
+    return inside.length < 2 || covered < 0.5 * (r.bbox.ymax - r.bbox.ymin);
+  });
 }
 
 /** Toglie doppioni e zone annidate, così nessuna riga viene letta due volte. */
