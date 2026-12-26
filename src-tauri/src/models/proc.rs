@@ -57,23 +57,57 @@ impl ProcHandle {
 #[derive(Clone, Default)]
 pub struct Tail(Arc<Mutex<Vec<String>>>);
 
+/// Righe tenute: un arresto anomalo stampa decine di righe di traccia DOPO la causa.
+const KEPT: usize = 200;
+
+/// Le righe che dicono la causa; senza, le ultime quattro.
+fn relevant(lines: &[String]) -> Vec<&str> {
+    const SIGNS: [&str; 7] = ["error", "assert", "failed", "abort", "unsupported", "memory", "exception"];
+    let cause: Vec<&str> = lines
+        .iter()
+        .map(String::as_str)
+        .filter(|l| {
+            let low = l.to_lowercase();
+            SIGNS.iter().any(|s| low.contains(s)) && !low.contains(".dylib")
+        })
+        .collect();
+    if cause.is_empty() {
+        lines[lines.len().saturating_sub(4)..].iter().map(String::as_str).collect()
+    } else {
+        cause[cause.len().saturating_sub(4)..].to_vec()
+    }
+}
+
 impl Tail {
     fn push(&self, chunk: &str) {
         let mut lines = lock(&self.0);
         lines.extend(chunk.lines().filter(|l| !l.is_empty()).map(str::to_string));
-        let extra = lines.len().saturating_sub(12);
+        let extra = lines.len().saturating_sub(KEPT);
         lines.drain(..extra);
     }
 
-    /// Ultime quattro righe, con `secret` cancellato.
+    /// La causa in poche righe, con `secret` cancellato.
     pub fn summary(&self, secret: Option<&str>) -> String {
         let lines = lock(&self.0);
-        let mut text = lines[lines.len().saturating_sub(4)..].join(" | ");
+        // Nelle prove sul Mac di GitHub serve il registro intero.
+        #[cfg(test)]
+        if std::env::var("SC_FULL_LOG").is_ok_and(|v| v == "1") {
+            println!("--- registro del motore\n{}\n---", lines.join("\n"));
+        }
+        let mut text = relevant(&lines).join(" | ");
         if let Some(s) = secret.filter(|s| !s.is_empty()) {
             text = text.replace(s, "***");
         }
-        text.chars().take(400).collect()
+        text.chars().take(500).collect()
     }
+}
+
+#[cfg(test)]
+#[test]
+fn la_causa_prima_della_traccia() {
+    let tail = Tail::default();
+    tail.push("carico\nGGML_ASSERT(x) failed\n1 libllama.dylib 0x1 abort\n2 dyld 0x2\n3 a\n4 b\n5 c");
+    assert_eq!(tail.summary(None), "GGML_ASSERT(x) failed");
 }
 
 /// Avvia un server: stdin/stdout chiusi, stderr tenuto in coda.

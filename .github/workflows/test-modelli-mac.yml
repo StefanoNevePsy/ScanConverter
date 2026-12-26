@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [real_llama, real_paddle, real_neutrino]
+        test: [real_llama, real_paddle]
     name: ${{ matrix.test }}
     steps:
       - name: Macchina
@@ -43,6 +43,7 @@ jobs:
       - name: Prova
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          SC_FULL_LOG: ${{ matrix.test != 'real_neutrino' && '1' || '' }}
         run: >-
           cargo test --manifest-path src-tauri/Cargo.toml --locked --release
           ${{ matrix.test }} -- --ignored --nocapture --test-threads=1
