@@ -62,6 +62,15 @@ export function cropToDataUrl(img, bbox, pad = 0.006) {
   return canvas.toDataURL('image/png');
 }
 
+// Lato lungo della pagina, in pixel, oltre il quale il lettore non legge meglio:
+// guardare un ritaglio costa in proporzione ai suoi pixel.
+const READING_SIDE = 2050;
+
+/** Di quanto rimpicciolire i ritagli di una pagina di W × H pixel (mai ingrandire). */
+export function readingScale(W, H) {
+  return Math.min(1, READING_SIDE / Math.max(W, H, 1));
+}
+
 /**
  * Ritaglio da leggere, con i pezzi di zone vicine coperti dal colore della
  * carta. Restituisce null se nel riquadro non c'è inchiostro.
@@ -91,5 +100,13 @@ export function cropMasked(img, box, hide = []) {
   for (const h of hide) {
     ctx.fillRect(h.xmin * W - x, h.ymin * H - y, (h.xmax - h.xmin) * W, (h.ymax - h.ymin) * H);
   }
-  return canvas.toDataURL('image/png');
+  const scale = readingScale(W, H);
+  if (scale === 1) return canvas.toDataURL('image/png');
+  const small = document.createElement('canvas');
+  small.width = Math.max(1, Math.round(canvas.width * scale));
+  small.height = Math.max(1, Math.round(canvas.height * scale));
+  const to = small.getContext('2d');
+  to.imageSmoothingQuality = 'high';
+  to.drawImage(canvas, 0, 0, small.width, small.height);
+  return small.toDataURL('image/png');
 }
