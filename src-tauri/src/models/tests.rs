@@ -235,7 +235,9 @@ async fn lavori_uno_per_chiave_e_annullabili() {
 type Seen = Arc<Mutex<Vec<String>>>;
 
 /// Serve file in memoria con `Range` ed ETag; annota le richieste.
-async fn stub(files: Vec<(String, Vec<u8>)>) -> (String, Seen, Arc<Mutex<Vec<(String, Vec<u8>)>>>) {
+pub(super) async fn stub(
+    files: Vec<(String, Vec<u8>)>,
+) -> (String, Seen, Arc<Mutex<Vec<(String, Vec<u8>)>>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

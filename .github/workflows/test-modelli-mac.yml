@@ -1,0 +1,48 @@
+name: Prova dei modelli su Mac
+
+# Prove vere di llama.cpp e Neutrino 2 su un Mac di GitHub: scaricano diversi GB,
+# perciò partono solo a mano o con «[modelli]» nel messaggio dell'ultimo commit.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/tauri-mac
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[modelli]')
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [real_llama, real_paddle, real_neutrino]
+    name: ${{ matrix.test }}
+    steps:
+      - name: Macchina
+        run: |
+          sw_vers
+          uname -m
+          echo "RAM totale: $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
+          vm_stat
+          memory_pressure | tail -n 1
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Prova
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --release
+          ${{ matrix.test }} -- --ignored --nocapture --test-threads=1

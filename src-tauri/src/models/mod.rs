@@ -10,6 +10,8 @@ mod jobs;
 mod llamacpp;
 mod manager;
 mod proc;
+#[cfg(test)]
+mod real;
 mod slot;
 #[cfg(test)]
 mod tests;
