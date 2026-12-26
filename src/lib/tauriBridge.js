@@ -73,6 +73,9 @@ export function createTauriBridge(env = {}) {
     compileTypst: call('typst_compile'),
     savePdf: call('pdf_save'),
     releasePdf: (id) => invoke('pdf_release', { request: { id } }),
+    migrationStatus: () => invoke('migration_status'),
+    migrationRead: call('migration_read'),
+    migrationDone: () => invoke('migration_done'),
   });
 }
 

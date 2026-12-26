@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "ScanConverter",
+  "version": "../package.json",
   "identifier": "com.scanconverter.mac",
   "build": {
     "frontendDist": "../dist",
@@ -19,8 +20,9 @@
     "icon": ["icons/icon.icns", "icons/icon.png"],
     "resources": {
       "../src/assets/fonts": "fonts",
-      "../tools/setup": "tools/setup"
+      "../tools/setup": "tools/setup",
+      "../native/typst": "typst"
     },
-    "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-" }
+    "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-", "hardenedRuntime": false }
   }
 }

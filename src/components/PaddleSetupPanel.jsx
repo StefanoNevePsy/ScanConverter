@@ -39,6 +39,8 @@ const inputClass =
 
 export default function PaddleSetupPanel({ form, setForm, defaults }) {
   const llama = llamacppBridge();
+  // Il vecchio server Python non c'è nell'app Tauri per Mac: lo sostituisce llama.cpp.
+  const hasPythonServer = globalThis.window?.scanConverterDesktop?.shell !== 'tauri';
   const mode = ['local', 'ollama', 'llamacpp'].includes(form.paddleMode) ? form.paddleMode : 'online';
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -65,12 +67,14 @@ export default function PaddleSetupPanel({ form, setForm, defaults }) {
           title="Online (gratuito)"
           sub="Baidu AI Studio · serve un token"
         />
-        <ModeButton
-          active={mode === 'local'}
-          onClick={() => setForm((f) => ({ ...f, paddleMode: 'local' }))}
-          title="Server Paddle"
-          sub="solo Windows/Linux con GPU NVIDIA"
-        />
+        {hasPythonServer && (
+          <ModeButton
+            active={mode === 'local'}
+            onClick={() => setForm((f) => ({ ...f, paddleMode: 'local' }))}
+            title="Server Paddle"
+            sub="solo Windows/Linux con GPU NVIDIA"
+          />
+        )}
       </div>
 
       {mode === 'llamacpp' ? (

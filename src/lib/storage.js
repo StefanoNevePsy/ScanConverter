@@ -253,6 +253,13 @@ function loadPhases() {
   return out;
 }
 
+/** Nell'app Tauri il server Python non esiste: chi lo usava passa a llama.cpp. */
+function readPaddleMode() {
+  const mode = read(KEYS.paddleMode, DEFAULTS.paddleMode);
+  if (mode === 'local' && globalThis.window?.scanConverterDesktop?.shell === 'tauri') return 'llamacpp';
+  return ['local', 'ollama', 'llamacpp'].includes(mode) ? mode : 'online';
+}
+
 export function loadSettings() {
   let nvidiaEndpoint = read(KEYS.nvidiaEndpoint, DEFAULTS.nvidiaEndpoint);
   if (LEGACY_NVIDIA_ENDPOINTS.includes(nvidiaEndpoint)) {
@@ -279,9 +286,7 @@ export function loadSettings() {
     useHeadingSize: readBool(KEYS.useHeadingSize, DEFAULTS.useHeadingSize),
     localEndpoint: read(KEYS.localEndpoint, DEFAULTS.localEndpoint),
     localOcrEndpoint: read(KEYS.localOcrEndpoint, DEFAULTS.localOcrEndpoint),
-    paddleMode: ['local', 'ollama', 'llamacpp'].includes(read(KEYS.paddleMode, DEFAULTS.paddleMode))
-      ? read(KEYS.paddleMode, DEFAULTS.paddleMode)
-      : 'online',
+    paddleMode: readPaddleMode(),
     // La vecchia versione comunitaria (MedAIBase) non passa le immagini al
     // modello su Ollama, e la 1.6 ufficiale è superata dalla 1.8: chi aveva
     // una delle due passa alla versione ufficiale attuale.

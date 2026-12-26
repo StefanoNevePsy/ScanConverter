@@ -1,0 +1,127 @@
+name: Build app Mac (Tauri)
+
+# Compila e prova l'app Tauri. Ogni push al branch produce gli installabili
+# come artefatti; la Release (di prova) si pubblica solo su richiesta: avvio a
+# mano con «publish», oppure «[release]» nel messaggio dell'ultimo commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Pubblica come pre-release"
+        type: boolean
+        default: false
+  push:
+    branches:
+      - claude/tauri-mac
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "package*.json"
+      - "public/**"
+      - ".github/workflows/build-tauri-mac.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-tauri-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Un solo numero di versione, condiviso con le altre build: il più alto già
+  # pubblicato fra le Releases, più uno.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.next.outputs.number }}
+    steps:
+      - id: next
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '[.[].tag_name | select(test("^v0\\.1\\.[0-9]+$")) | ltrimstr("v0.1.") | tonumber] | max // 0')
+          echo "number=$(( last > ${{ github.run_number }} ? last + 1 : ${{ github.run_number }} ))" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VERSION: 0.1.${{ needs.version.outputs.number }}
+      # Electron resta fra le dipendenze finché serve la vecchia app: qui non serve.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test JavaScript
+        run: npm test
+
+      # Prima dei test Rust, così la compilazione vera viene provata.
+      - name: Download Typst native compiler
+        run: npm run download:typst
+
+      - name: Test Rust
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Imposta la versione dell'app
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Build app Tauri (firma ad-hoc)
+        run: npx tauri build --ci --bundles app,dmg
+
+      - name: Verifica firma e prova l'app impacchettata
+        timeout-minutes: 6
+        run: |
+          APP="src-tauri/target/release/bundle/macos/ScanConverter.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          test -x "$APP/Contents/Resources/typst/darwin-arm64/typst"
+          BIN=$(find "$APP/Contents/MacOS" -maxdepth 1 -type f | head -n 1)
+          "$BIN" --desktop-smoke
+
+      - name: Impacchetta
+        env:
+          COPYFILE_DISABLE: "1"
+        run: |
+          mkdir -p release
+          tar -czf "release/ScanConverter-$VERSION-arm64-app.tar.gz" -C src-tauri/target/release/bundle/macos ScanConverter.app
+          cp src-tauri/target/release/bundle/dmg/*.dmg "release/ScanConverter-$VERSION-arm64.dmg"
+
+      - name: Upload installabili
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanconverter-mac-tauri
+          if-no-files-found: error
+          path: |
+            release/*.dmg
+            release/*-app.tar.gz
+
+      - name: Pubblica la pre-release
+        if: >-
+          (github.event_name == 'workflow_dispatch' && inputs.publish) ||
+          (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: "ScanConverter ${{ env.VERSION }} — Mac (Tauri)"
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: |
+            release/*.dmg
+            release/*-app.tar.gz
