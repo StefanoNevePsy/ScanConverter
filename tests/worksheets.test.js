@@ -178,6 +178,7 @@ test('testo scritto come formula torna testo, le formule restano', () => {
   assert.equal(cleanReaderText(String.raw`\(^{2}\)Shapiro, F.`), '²Shapiro, F.');
   assert.equal(cleanReaderText(String.raw`punteggio \(\geqslant 4\) e $\mathrm{0,1\circ2}$`), 'punteggio ≥ 4 e 0,1 o 2');
   assert.equal(cleanReaderText(String.raw`\(\underline{\text{Behavioural Psychotherapy 21, 157-160.}}\)`), 'Behavioural Psychotherapy 21, 157-160.');
+  assert.equal(cleanReaderText('A\uFFFDalto'), 'Aalto');
   for (const same of [String.raw`$x^{2} + y$`, String.raw`\(\frac{a}{b}\)`, 'costa $5, poi $6']) assert.equal(cleanReaderText(same), same);
 });
 

@@ -314,6 +314,7 @@ function tightQuotes(text) {
 export function cleanReaderText(text) {
   const lines = String(text || '')
     .replace(/<\|[^|>]*\|>/g, '')
+    .replace(/\uFFFD+/g, '') // segni che il lettore non sa scrivere
     .replace(/<figure[\s>][\s\S]*?(?:<\/figure>|$)/gi, '')
     .replace(/<\/?(?:div|span|center|p|figcaption|img)\b[^>]*>/gi, '')
     .replace(/\\\((.+?)\\\)/g, plainMath)
