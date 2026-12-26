@@ -1,7 +1,10 @@
 /*
   Motore di lettura locale: llama.cpp (`llama-server`) con PaddleOCR-VL 1.8.
 
-  Niente Python, niente Ollama: l'app scarica il binario precompilato di
+  Qui vive anche Neutrino 2 (vedi fermion.cjs): stesso posto in memoria e
+  stessa coda dei modelli di llama.cpp.
+
+  Per llama.cpp niente Python, niente Ollama: l'app scarica il binario precompilato di
   llama.cpp e i file GGUF ufficiali, avvia llama-server su 127.0.0.1 con la
   parte visiva (--mmproj) caricata esplicitamente, così le immagini arrivano
   sempre al modello. Le funzioni pure (scelta dell'asset, argomenti, URL) sono
@@ -11,6 +14,8 @@ const path = require('path');
 const fs = require('fs');
 const net = require('net');
 const { spawn, execFile } = require('child_process');
+const { createSlot, createSerialQueue } = require('./model-slot.cjs');
+const fermion = require('./fermion.cjs');
 
 const RELEASES_API = 'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30';
 const hfFileUrl = (repo, file) => `https://huggingface.co/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`;
@@ -118,16 +123,6 @@ function pickModelFiles(tree, { quant, mmproj = false }) {
   return { main, mmproj: proj };
 }
 
-/** Coda seriale: le preparazioni dei modelli non si pestano i piedi (un solo posto). */
-function createSerialQueue() {
-  let tail = Promise.resolve();
-  return (task) => {
-    const run = tail.then(task, task);
-    tail = run.catch(() => {});
-    return run;
-  };
-}
-
 function portFree(port) {
   return new Promise((resolve) => {
     const srv = net.createServer();
@@ -137,7 +132,7 @@ function portFree(port) {
 }
 
 async function pickPort(preferred = PREFERRED_PORT) {
-  for (let p = preferred; p < preferred + 20; p++) if (await portFree(p)) return p;
+  for (let p = preferred; p < preferred + 20; p++) if (p !== fermion.NEUTRINO_PORT && (await portFree(p))) return p;
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.once('error', reject);
@@ -163,12 +158,13 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
   const versionFile = () => path.join(root(), 'version.json');
   const manifestFile = (id) => path.join(modelDir(id), 'manifest.json');
 
-  let child = null;
-  let running = null; // { port, id, endpoint }
-  let lastErr = [];
+  const fermionDir = () => path.join(root(), 'fermion');
+  const keyFile = () => path.join(app.getPath('userData'), 'neutrino-api-key');
+  const settingsFile = () => path.join(app.getPath('userData'), 'neutrino.json');
+  const neutrinoEntry = catalogEntry(fermion.NEUTRINO_ID);
+  const installer = fermion.createInstaller({ getDir: fermionDir });
   let serverInstall = null;
   const downloads = new Map();
-  const enqueue = createSerialQueue();
 
   const readJson = (f) => {
     try {
@@ -212,7 +208,7 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     try {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
-        total += e.isDirectory() ? dirSize(p) : fs.statSync(p).size;
+        total += e.isDirectory() ? dirSize(p) : fs.lstatSync(p).size; // lstat: i collegamenti dell'ambiente Python non si contano due volte
       }
     } catch {}
     return total;
@@ -358,23 +354,13 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     }
   }
 
-  function stop() {
-    if (child && child.exitCode === null) child.kill();
-    child = null;
-    running = null;
-  }
-
-  async function startServer(entry, progress) {
+  async function launchLlama(entry, progress, onSpawn) {
     const files = installedFiles(entry);
     if (!files) throw new Error('Modello non installato.');
-    if (running && running.id === entry.id && child && child.exitCode === null && (await healthy(running.port))) {
-      return running;
-    }
-    stop(); // un solo modello alla volta: su un Mac da 16 GB non ce ne stanno due
     const bin = serverPath();
     if (!bin) throw new Error('Motore llama.cpp non installato.');
     const port = await pickPort();
-    lastErr = [];
+    let lastErr = [];
     progress({ id: entry.id, stage: 'start', pct: 0, text: `avvio ${entry.label}…` });
     const proc = spawn(
       bin,
@@ -385,45 +371,56 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
         env: { ...process.env, DYLD_LIBRARY_PATH: [path.dirname(bin), process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) },
         stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true },
     );
-    child = proc;
     proc.stderr.on('data', (c) => {
       lastErr.push(...c.toString().split('\n').filter(Boolean));
       lastErr = lastErr.slice(-12);
     });
-    proc.on('exit', () => {
-      if (child === proc) {
-        child = null;
-        running = null;
-      }
-    });
     proc.on('error', (e) => lastErr.push(e.message));
+    onSpawn(proc);
     const started = Date.now();
     const deadline = started + 120000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1000));
-      if (proc.exitCode !== null) break;
+      if (proc.exitCode !== null || proc.signalCode || !proc.pid) break;
       if (await healthy(port)) {
-        running = { port, id: entry.id, endpoint: llamaEndpoint(port) };
         progress({ id: entry.id, stage: 'start', pct: 100, text: 'motore pronto' });
-        return running;
+        return { port, endpoint: llamaEndpoint(port) };
       }
       progress({ id: entry.id, stage: 'start', pct: Math.min(95, Math.round(((Date.now() - started) / 120000) * 100)), text: 'carico il modello in memoria…' });
     }
     const tail = lastErr.slice(-4).join(' | ').slice(0, 400);
-    const exited = proc.exitCode !== null;
-    stop();
     throw new Error(
-      exited
+      proc.exitCode !== null || proc.signalCode || !proc.pid
         ? `Il motore llama.cpp si è fermato subito. ${tail}`
         : `Il motore llama.cpp non risponde dopo 2 minuti. ${tail}`,
     );
   }
+
+  // «Tieni acceso per le altre app»: l'impostazione vive nel processo principale.
+  let exposed = Boolean(readJson(settingsFile())?.exposed);
+  const setExposed = (on) => {
+    exposed = Boolean(on);
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    fs.writeFileSync(settingsFile(), JSON.stringify({ exposed }));
+  };
+  const neutrinoInstalled = () => fermion.fermionSupport().supported && fermion.isInstalled(fermionDir());
+
+  const slot = createSlot({
+    launch: (entry, progress, onSpawn) =>
+      entry.runtime === 'fermion'
+        ? fermion.launchNeutrino({ dir: fermionDir(), apiKey: fermion.loadApiKey(keyFile()), progress, onSpawn })
+        : launchLlama(entry, progress, onSpawn),
+    healthy: (info, entry) => (entry.runtime === 'fermion' ? fermion.neutrinoHealthy() : healthy(info.port)),
+    resident: () => (exposed && neutrinoInstalled() ? neutrinoEntry : null),
+    stopsWhenIdle: (id) => id === fermion.NEUTRINO_ID,
+  });
 
   const progressTo = (event) => (p) => {
     if (!event.sender.isDestroyed()) event.sender.send('desktop:llamacpp:progress', p);
   };
 
   const prepare = async (entry, progress) => {
+    if (entry.runtime === 'fermion') return installer.install(progress);
     // Alcuni modelli (Inkling) chiedono un llama.cpp recente: se quello
     // installato è più vecchio si riscarica l'ultima versione.
     // Se il tag installato non è «bNNNN» si riscarica una volta e poi lo si accetta.
@@ -435,14 +432,41 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     await installModel(entry, progress);
   };
 
+  const unavailable = (entry) => {
+    if (entry.retired) return `${entry.label} è stato sostituito da Neutrino 2.`;
+    if (entry.runtime === 'fermion') return fermion.fermionSupport().error;
+    return platformSupport().supported ? '' : 'Il motore llama.cpp non è ancora disponibile su questo sistema.';
+  };
+  const runningNow = () => {
+    const s = slot.state();
+    return s.ready ? { id: s.id, endpoint: s.info.endpoint } : null;
+  };
+
+  // I prestiti di una finestra chiusa o ricaricata si restituiscono da soli.
+  const owners = new Map(); // id della finestra → numero di ricarica
+  function watchOwner(sender) {
+    if (owners.has(sender.id)) return;
+    const { id } = sender;
+    owners.set(id, 0);
+    const drop = () => {
+      owners.set(id, (owners.get(id) || 0) + 1);
+      slot.releaseOwner(id);
+    };
+    sender.on('destroyed', drop);
+    sender.on('render-process-gone', drop);
+    sender.on('did-start-navigation', (_e, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) drop();
+    });
+  }
+
   ipcMain.handle('desktop:llamacpp:status', async (event) => {
     assertTrustedRenderer(event);
     const entry = catalogEntry(MODEL_ID);
     return {
       supported: platformSupport().supported,
       installed: { server: Boolean(serverPath()), model: Boolean(installedFiles(entry)) },
-      running: Boolean(running && child && child.exitCode === null),
-      endpoint: running?.endpoint || null,
+      running: Boolean(runningNow()),
+      endpoint: runningNow()?.endpoint || null,
       version: readVersion()?.tag || null,
       sizes: { total: dirSize(root()), model: dirSize(modelDir(MODEL_ID)), server: dirSize(binRoot()), expected: entry.size },
     };
@@ -452,13 +476,16 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     assertTrustedRenderer(event);
     const models = {};
     for (const m of CATALOG) {
-      models[m.id] = { installed: Boolean(installedFiles(m)), size: dirSize(modelDir(m.id)), downloading: downloads.has(m.id) };
+      models[m.id] =
+        m.runtime === 'fermion'
+          ? { installed: neutrinoInstalled(), size: dirSize(fermionDir()), downloading: installer.busy(), unsupported: fermion.fermionSupport().error }
+          : { installed: Boolean(installedFiles(m)), size: dirSize(modelDir(m.id)), downloading: downloads.has(m.id) };
     }
     return {
       supported: platformSupport().supported,
       serverInstalled: Boolean(serverPath()),
       version: readVersion()?.tag || null,
-      running: running && child && child.exitCode === null ? { id: running.id, endpoint: running.endpoint } : null,
+      running: runningNow(),
       total: dirSize(root()),
       models,
     };
@@ -468,12 +495,13 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     assertTrustedRenderer(event);
     const entry = catalogEntry(String(request?.id || ''));
     if (!entry) return { ok: false, error: 'Modello sconosciuto.' };
-    if (!platformSupport().supported) return { ok: false, error: 'Il motore llama.cpp non è ancora disponibile su questo sistema.' };
+    if (unavailable(entry)) return { ok: false, error: unavailable(entry) };
     if (!downloads.has(entry.id)) {
       downloads.set(entry.id, prepare(entry, progressTo(event)).finally(() => downloads.delete(entry.id)));
     }
     try {
       await downloads.get(entry.id);
+      slot.poke();
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e?.message || String(e) };
@@ -484,10 +512,18 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     assertTrustedRenderer(event);
     const entry = catalogEntry(String(request?.id || ''));
     if (!entry) return { ok: false, error: 'Modello sconosciuto.' };
-    if (running?.id === entry.id) stop();
     try {
-      fs.rmSync(modelDir(entry.id), { recursive: true, force: true });
-      return { ok: true };
+      if (entry.runtime === 'fermion') {
+        // Prima si annulla l'installazione e si toglie il manifesto, così niente lo riaccende.
+        setExposed(false);
+        await installer.cancel();
+        fs.rmSync(fermion.fermionPaths(fermionDir()).manifest, { force: true });
+      }
+      await slot.stop(entry.id);
+      const dir = entry.runtime === 'fermion' ? fermionDir() : modelDir(entry.id);
+      const freed = dirSize(dir);
+      fs.rmSync(dir, { recursive: true, force: true });
+      return { ok: true, freed };
     } catch (e) {
       return { ok: false, error: e?.message || String(e) };
     }
@@ -495,28 +531,81 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
 
   ipcMain.handle('desktop:llamacpp:ensure', async (event, request) => {
     assertTrustedRenderer(event);
-    if (!platformSupport().supported) {
-      return { ok: false, error: 'Il motore llama.cpp non è ancora disponibile su questo sistema.' };
-    }
     const entry = catalogEntry(String(request?.id || request?.model || MODEL_ID));
     if (!entry) return { ok: false, error: 'Modello non supportato.' };
+    if (unavailable(entry)) return { ok: false, error: unavailable(entry) };
+    const { sender } = event;
+    watchOwner(sender);
+    const epoch = owners.get(sender.id);
     const progress = progressTo(event);
     // In coda: due fasi che chiedono modelli diversi si alternano, mai insieme.
     try {
-      const r = await enqueue(async () => {
-        await (downloads.get(entry.id) || prepare(entry, progress));
-        return startServer(entry, progress);
+      const r = await slot.ensure(entry, {
+        progress,
+        owner: sender.id,
+        hold: Boolean(request?.lease),
+        stale: () => sender.isDestroyed() || owners.get(sender.id) !== epoch,
+        prepare: () => downloads.get(entry.id) || prepare(entry, progress),
       });
-      return { ok: true, endpoint: r.endpoint, id: entry.id, apiName: entry.apiName || entry.id };
+      return {
+        ok: true,
+        endpoint: r.endpoint,
+        id: entry.id,
+        apiName: entry.apiName || entry.id,
+        lease: r.lease,
+        ...(entry.runtime === 'fermion' ? { apiKey: fermion.loadApiKey(keyFile()) } : {}),
+      };
     } catch (e) {
       return { ok: false, error: e?.message || String(e) };
     }
   });
 
+  ipcMain.handle('desktop:llamacpp:release', async (event, request) => {
+    assertTrustedRenderer(event);
+    slot.release(Number(request?.lease));
+    return { ok: true };
+  });
+
+  const neutrinoStatus = () => {
+    const s = slot.state();
+    const installed = neutrinoInstalled();
+    let state = 'spento';
+    if (s.id === fermion.NEUTRINO_ID) state = s.ready ? 'acceso' : 'avvio';
+    else if (exposed && installed && !s.gaveUp) state = s.id ? 'pausa' : 'avvio';
+    return {
+      supported: fermion.fermionSupport().supported,
+      installed,
+      exposed,
+      state,
+      error: s.error,
+      address: fermion.NEUTRINO_BASE_URL,
+      model: fermion.NEUTRINO_ID,
+    };
+  };
+
+  ipcMain.handle('desktop:neutrino:status', async (event) => {
+    assertTrustedRenderer(event);
+    return neutrinoStatus();
+  });
+
+  ipcMain.handle('desktop:neutrino:key', async (event) => {
+    assertTrustedRenderer(event);
+    return fermion.loadApiKey(keyFile());
+  });
+
+  ipcMain.handle('desktop:neutrino:expose', async (event, request) => {
+    assertTrustedRenderer(event);
+    setExposed(request?.on);
+    slot.poke();
+    return neutrinoStatus();
+  });
+
   ipcMain.handle('desktop:llamacpp:remove', async (event) => {
     assertTrustedRenderer(event);
-    stop();
     try {
+      setExposed(false);
+      await installer.cancel();
+      await slot.stop();
       fs.rmSync(root(), { recursive: true, force: true });
       return { ok: true };
     } catch (e) {
@@ -524,8 +613,17 @@ function register({ app, ipcMain, assertTrustedRenderer, getRoot = () => '' }) {
     }
   });
 
-  app.on('before-quit', stop);
-  app.on('will-quit', stop);
+  // Chiusura: si aspetta che il server sia uscito davvero.
+  let quitting = false;
+  app.on('will-quit', (event) => {
+    if (quitting) return;
+    quitting = true;
+    event.preventDefault();
+    Promise.all([installer.cancel(), slot.shutdown()]).finally(() => app.quit());
+  });
+  process.on('exit', () => slot.killNow());
+
+  slot.poke(); // se era «acceso per le altre app», riparte ora
 }
 
 module.exports = {

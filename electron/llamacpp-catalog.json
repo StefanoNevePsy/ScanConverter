@@ -1,5 +1,5 @@
 {
-  "_nota": "Catalogo unico dei modelli di llama.cpp, letto sia dal processo principale sia dall'interfaccia. Ogni voce ha file fissi ('files' = percorsi nel repo, 'saveAs' = nomi locali facoltativi, 'mmproj'); i repository e i nomi sono stati controllati con l'API di Hugging Face. Il campo 'quant' resta solo come ripiego (risoluzione dall'elenco del repo, con file divisi in parti). 'minBuild': versione minima di llama.cpp (numero del tag bNNNN).",
+  "_nota": "Catalogo unico dei modelli di llama.cpp, letto sia dal processo principale sia dall'interfaccia. Ogni voce ha file fissi ('files' = percorsi nel repo, 'saveAs' = nomi locali facoltativi, 'mmproj'); i repository e i nomi sono stati controllati con l'API di Hugging Face. 'runtime': 'fermion' = installato e avviato da fermion.cjs; 'retired' = non più offerto, si può solo eliminare. Il campo 'quant' resta solo come ripiego (risoluzione dall'elenco del repo, con file divisi in parti). 'minBuild': versione minima di llama.cpp (numero del tag bNNNN).",
   "models": [
     {
       "id": "paddleocr-vl-1.8",
@@ -61,6 +61,7 @@
     },
     {
       "id": "inkling-2-mini-q2",
+      "retired": true,
       "label": "Inkling 2 Mini (Q2)",
       "role": "text",
       "vision": false,
@@ -83,6 +84,7 @@
     },
     {
       "id": "inkling-2-mini-iq3",
+      "retired": true,
       "label": "Inkling 2 Mini (IQ3)",
       "role": "text",
       "vision": false,
@@ -102,6 +104,17 @@
       ],
       "minBuild": 12611,
       "quant": "UD-IQ3_XXS"
+    },
+    {
+      "id": "neutrino-2",
+      "label": "Neutrino 2",
+      "role": "text",
+      "vision": false,
+      "runtime": "fermion",
+      "apiName": "neutrino-2",
+      "size": 5200000000,
+      "note": "Fermion Research, motore accelerato Apple Silicon: rilettura e riparazione",
+      "ollamaTags": []
     },
     {
       "id": "gemma4-e4b",

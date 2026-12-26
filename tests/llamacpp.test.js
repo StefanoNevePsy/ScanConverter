@@ -105,13 +105,13 @@ const { splitInfo, pickModelFiles, createSerialQueue, CATALOG } = require('../el
 test('catalogo: id unici e mappatura dei vecchi tag Ollama', () => {
   assert.equal(new Set(LLAMACPP_MODELS.map((m) => m.id)).size, LLAMACPP_MODELS.length);
   assert.equal(CATALOG.length, LLAMACPP_MODELS.length);
-  assert.equal(llamacppIdFor('hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL'), 'inkling-2-mini-q2');
-  assert.equal(llamacppIdFor('hf.co/unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS'), 'inkling-2-mini-iq3');
+  assert.equal(llamacppIdFor('hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL'), 'neutrino-2');
+  assert.equal(llamacppIdFor('hf.co/unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS'), 'neutrino-2');
   assert.equal(llamacppIdFor('gemma4:e4b'), 'gemma4-e4b');
   assert.equal(llamacppIdFor('gemma4:e4b:latest'), 'gemma4-e4b');
   assert.equal(llamacppIdFor('translategemma:4b'), 'translategemma-4b');
   assert.equal(llamacppIdFor('translategemma:12b'), 'translategemma-12b');
-  assert.equal(llamacppIdFor('inkling-2-mini-q2'), 'inkling-2-mini-q2');
+  assert.equal(llamacppIdFor('inkling-2-mini-q2'), 'neutrino-2');
   assert.equal(llamacppIdFor('qwen3:8b'), null);
   assert.equal(llamacppIdFor(''), null);
 });
@@ -176,7 +176,7 @@ test('runtime predefinito e scelta dell’endpoint locale', async () => {
 const { buildNumber, needsNewerServer, fixedNames } = require('../electron/llamacpp.cjs');
 
 test('catalogo: file fissi per ogni voce, Inkling su .gguf_file con build minima', () => {
-  for (const m of CATALOG) {
+  for (const m of CATALOG.filter((x) => x.runtime !== 'fermion')) {
     assert.ok(m.files?.length, `${m.id} senza file fissi`);
     assert.equal(fixedNames(m).length, m.files.length);
     assert.ok(fixedNames(m).every((n) => /\.(gguf|jinja)$/.test(n)), `${m.id}: nome locale non .gguf`);

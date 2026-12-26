@@ -56,8 +56,8 @@ function unreachable(endpoint, detail) {
 }
 
 /**
- * Chat OpenAI-compatibile verso il server locale. Nessuna chiave API: i
- * server locali non la richiedono (Ollama accetta qualunque stringa).
+ * Chat OpenAI-compatibile verso il server locale. Di solito senza chiave
+ * (Ollama accetta qualunque stringa); Neutrino invece la richiede (`apiKey`).
  * @param {object} p
  * @param {string} p.endpoint  URL chat/completions
  * @param {string} p.model     nome del modello caricato (es. "hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL")
@@ -79,6 +79,7 @@ export async function localChat({
   maxTokens = 4096,
   json = false,
   reasoningEffort,
+  apiKey,
   signal,
 }) {
   const body = {
@@ -98,7 +99,7 @@ export async function localChat({
   try {
     res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
       body: JSON.stringify(body),
       signal,
     });

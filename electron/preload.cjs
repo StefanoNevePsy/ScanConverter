@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('scanConverterDesktop', Object.freeze({
   isDesktop: true,
   platform: process.platform,
   arch: process.arch,
+  systemVersion: process.getSystemVersion?.() || '',
   capabilities: () => ipcRenderer.invoke('desktop:capabilities'),
   localSetup: () => ipcRenderer.invoke('desktop:local-setup'),
   chooseFolder: () => ipcRenderer.invoke('desktop:choose-folder'),
@@ -23,6 +24,10 @@ contextBridge.exposeInMainWorld('scanConverterDesktop', Object.freeze({
   llamacppDownload: (request) => ipcRenderer.invoke('desktop:llamacpp:download', request),
   llamacppDelete: (request) => ipcRenderer.invoke('desktop:llamacpp:delete', request),
   llamacppEnsure: (request) => ipcRenderer.invoke('desktop:llamacpp:ensure', request),
+  llamacppRelease: (request) => ipcRenderer.invoke('desktop:llamacpp:release', request),
+  neutrinoStatus: () => ipcRenderer.invoke('desktop:neutrino:status'),
+  neutrinoKey: () => ipcRenderer.invoke('desktop:neutrino:key'),
+  neutrinoExpose: (request) => ipcRenderer.invoke('desktop:neutrino:expose', request),
   llamacppRemove: () => ipcRenderer.invoke('desktop:llamacpp:remove'),
   onLlamacppProgress: (callback) => {
     const listener = (_event, payload) => callback(payload);

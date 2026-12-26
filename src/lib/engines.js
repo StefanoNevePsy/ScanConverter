@@ -16,7 +16,7 @@ import { nvidiaChat, buildTypstUser } from './nvidia.js';
 import { geminiGenerate, SYSTEM_PROMPT, unwrapCodeBlock } from './gemini.js';
 import { localChat, DEFAULT_LOCAL_ENDPOINT, DEFAULT_LOCAL_MODEL } from './local.js';
 import { phaseConfig } from './phases.js';
-import { resolveLocalTarget } from './llamacpp.js';
+import { withLocalTarget } from './llamacpp.js';
 import { appleChat } from './apple.js';
 
 /**
@@ -43,6 +43,19 @@ export function contextBlock(settings) {
 
 /** Motori ammessi per le fasi testuali. */
 export const TEXT_ENGINES = ['gemini', 'nvidia', 'local', 'apple'];
+
+/** Chat locale: prepara il modello giusto e lo tiene finché la risposta non arriva. */
+function localRequest({ settings, model, ...params }) {
+  return withLocalTarget({ settings, model, signal: params.signal }, (target) =>
+    localChat({
+      ...params,
+      endpoint: target.endpoint || DEFAULT_LOCAL_ENDPOINT,
+      model: target.model,
+      // Neutrino: chiave obbligatoria e niente ragionamento.
+      ...(target.runtime === 'fermion' ? { apiKey: target.apiKey, reasoningEffort: 'none' } : {}),
+    }),
+  );
+}
 
 /**
  * Esegue una richiesta di chat per una FASE, uniformando i parametri.
@@ -96,10 +109,9 @@ export async function engineChat({
   }
 
   if (chosen === 'local') {
-    const target = await resolveLocalTarget({ settings, model: resolved });
-    return localChat({
-      endpoint: target.endpoint || DEFAULT_LOCAL_ENDPOINT,
-      model: target.model,
+    return localRequest({
+      settings,
+      model: resolved,
       system,
       user,
       temperature,
@@ -155,13 +167,9 @@ export async function toTypstLocal({
   signal,
 }) {
   if (!rawText?.trim()) throw new Error('Nessun testo da formattare.');
-  const target = await resolveLocalTarget({
+  const text = await localRequest({
     settings,
     model: phaseConfig(settings, 'typst').model || DEFAULT_LOCAL_MODEL,
-  });
-  const text = await localChat({
-    endpoint: target.endpoint || DEFAULT_LOCAL_ENDPOINT,
-    model: target.model,
     system: SYSTEM_PROMPT,
     user: buildTypstUser({
       rawText,

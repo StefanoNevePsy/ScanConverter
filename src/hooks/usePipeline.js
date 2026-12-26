@@ -1359,7 +1359,6 @@ export function usePipeline(settings) {
       // Due pagine in RAM invece di una: il libro intero resta fuori.
       const prefetch = (i) => (i < total ? Promise.resolve(pageAt(i)).catch(() => null) : null);
       let attesa = null;
-      let llamaEndpoint = null; // llama.cpp: preparato una volta per esecuzione
       for (let i = s.ocr.done; i < total; i++) {
         setOcrProgress({ done: i, total });
         const label = total > 1 ? `OCR pagina ${i + 1}/${total}` : 'Estrazione testo';
@@ -1405,15 +1404,12 @@ export function usePipeline(settings) {
               ? await withRetry(
                   async () => {
                     if (settings.paddleMode === 'llamacpp') {
-                      // Una preparazione per esecuzione: poi l'endpoint resta quello.
                       const llamaId = llamacppIdFor(settings.paddleLlamaModel) || LLAMACPP_OCR_DEFAULT;
-                      llamaEndpoint ||= ensureLlamacppModel({
+                      // Il lettore si prende in prestito per la pagina: nessuno lo spegne a metà.
+                      const { endpoint, release } = await ensureLlamacppModel({
                         id: llamaId,
+                        hold: true,
                         onProgress: (p) => setDetail(`${label} · preparo il motore di lettura: ${p.pct ?? 0}%`),
-                      });
-                      const { endpoint } = await llamaEndpoint.catch((e) => {
-                        llamaEndpoint = null;
-                        throw e;
                       });
                       const common = {
                         endpoint,
@@ -1425,10 +1421,9 @@ export function usePipeline(settings) {
                         serverLabel: LLAMACPP_LABEL,
                       };
                       try {
-                        return settings.paddleLayout !== false ? await layoutOcrBlocks(common) : await ollamaOcrBlocks(common);
-                      } catch (e) {
-                        llamaEndpoint = null; // al tentativo dopo riparte il motore, se si è fermato
-                        throw e;
+                        return await (settings.paddleLayout !== false ? layoutOcrBlocks(common) : ollamaOcrBlocks(common));
+                      } finally {
+                        release();
                       }
                     }
                     return (
