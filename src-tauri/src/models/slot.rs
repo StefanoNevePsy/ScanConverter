@@ -30,7 +30,8 @@ pub struct Info {
 }
 
 pub type Progress = Arc<dyn Fn(serde_json::Value) + Send + Sync>;
-pub type OnSpawn = Box<dyn FnOnce(ProcHandle) + Send>;
+/// Si può chiamare di nuovo: un motore può ripartire (senza scheda grafica) nello stesso avvio.
+pub type OnSpawn = Box<dyn Fn(ProcHandle) + Send + Sync>;
 
 pub trait Launcher: Send + Sync + 'static {
     /// Avvia il server e aspetta che risponda. `on_spawn` consegna subito il processo.
@@ -253,6 +254,7 @@ impl Slot {
         };
         let me = self.clone();
         let on_spawn: OnSpawn = Box::new(move |proc: ProcHandle| {
+            let me = me.clone();
             let mut st = lock(&me.0.state);
             match st.current.as_mut().filter(|c| c.serial == serial) {
                 Some(c) => c.proc = Some(proc.clone()),

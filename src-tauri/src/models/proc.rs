@@ -14,6 +14,7 @@ use tokio::sync::watch;
 pub struct ProcHandle {
     exit: watch::Receiver<bool>,
     signal: Arc<dyn Fn(i32) + Send + Sync>,
+    asked: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ProcHandle {
@@ -22,6 +23,7 @@ impl ProcHandle {
         ProcHandle {
             exit,
             signal: Arc::new(signal),
+            asked: Arc::default(),
         }
     }
 
@@ -29,7 +31,13 @@ impl ProcHandle {
         !*self.exit.borrow() && self.exit.has_changed().is_ok()
     }
 
+    /// Vero se l'uscita l'abbiamo chiesta noi.
+    pub fn killed(&self) -> bool {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     pub fn signal(&self, signal: i32) {
+        self.asked.store(true, std::sync::atomic::Ordering::SeqCst);
         if self.alive() {
             (self.signal)(signal);
         }
@@ -62,7 +70,16 @@ const KEPT: usize = 200;
 
 /// Le righe che dicono la causa; senza, le ultime quattro.
 fn relevant(lines: &[String]) -> Vec<&str> {
-    const SIGNS: [&str; 7] = ["error", "assert", "failed", "abort", "unsupported", "memory", "exception"];
+    const SIGNS: [&str; 8] = [
+        "cannot",
+        "error",
+        "assert",
+        "failed",
+        "abort",
+        "unsupported",
+        "memory",
+        "exception",
+    ];
     let cause: Vec<&str> = lines
         .iter()
         .map(String::as_str)
@@ -72,7 +89,10 @@ fn relevant(lines: &[String]) -> Vec<&str> {
         })
         .collect();
     if cause.is_empty() {
-        lines[lines.len().saturating_sub(4)..].iter().map(String::as_str).collect()
+        lines[lines.len().saturating_sub(4)..]
+            .iter()
+            .map(String::as_str)
+            .collect()
     } else {
         cause[cause.len().saturating_sub(4)..].to_vec()
     }
@@ -106,7 +126,9 @@ impl Tail {
 #[test]
 fn la_causa_prima_della_traccia() {
     let tail = Tail::default();
-    tail.push("carico\nGGML_ASSERT(x) failed\n1 libllama.dylib 0x1 abort\n2 dyld 0x2\n3 a\n4 b\n5 c");
+    tail.push(
+        "carico\nGGML_ASSERT(x) failed\n1 libllama.dylib 0x1 abort\n2 dyld 0x2\n3 a\n4 b\n5 c",
+    );
     assert_eq!(tail.summary(None), "GGML_ASSERT(x) failed");
 }
 

@@ -147,14 +147,61 @@ async fn pick_port() -> Result<u16, String> {
         .map_err(|e| format!("Nessuna porta libera: {e}"))
 }
 
+/// Prima con la scheda grafica; se il motore vi si blocca (alcuni Mac non
+/// sanno eseguire certi calcoli), una volta sola con il processore: più lento, ma legge.
 async fn launch_llama(
     ctx: &Ctx,
     entry: Arc<Entry>,
     progress: Progress,
     on_spawn: OnSpawn,
 ) -> Result<Info, String> {
+    match start_llama(ctx, &entry, &progress, &on_spawn, false).await {
+        Err(Failure::Crashed(why)) => {
+            let text = format!("riprovo {} senza la scheda grafica…", entry.label);
+            progress(json!({ "id": entry.id, "stage": "start", "pct": 0, "text": text }));
+            start_llama(ctx, &entry, &progress, &on_spawn, true)
+                .await
+                .map_err(|_| why)
+        }
+        other => other.map_err(Failure::text),
+    }
+}
+
+enum Failure {
+    /// Il motore si è chiuso da solo: con il processore può andare.
+    Crashed(String),
+    Other(String),
+}
+
+impl Failure {
+    fn text(self) -> String {
+        match self {
+            Failure::Crashed(t) | Failure::Other(t) => t,
+        }
+    }
+}
+
+impl From<String> for Failure {
+    fn from(text: String) -> Self {
+        Failure::Other(text)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(text: &str) -> Self {
+        Failure::Other(text.into())
+    }
+}
+
+async fn start_llama(
+    ctx: &Ctx,
+    entry: &Entry,
+    progress: &Progress,
+    on_spawn: &OnSpawn,
+    cpu: bool,
+) -> Result<Info, Failure> {
     let layout = ctx.layout();
-    let files = layout.installed(&entry).ok_or("Modello non installato.")?;
+    let files = layout.installed(entry).ok_or("Modello non installato.")?;
     let bin = layout
         .server_path()
         .ok_or("Motore llama.cpp non installato.")?;
@@ -168,7 +215,7 @@ async fn launch_llama(
         progress(json!({ "id": entry.id, "stage": "start", "pct": pct, "text": text }));
     };
     say(0, format!("avvio {}…", entry.label));
-    let args = llamacpp::server_args(&files, port, entry.ctx.unwrap_or(16384));
+    let args = llamacpp::server_args(&files, port, entry.ctx.unwrap_or(16384), cpu);
     let (server, pid, tail) = proc::spawn_server(&bin, &args, &dir, llamacpp::environment(&dir))?;
     on_spawn(server.clone());
     proc::write_pid(&layout.pid_file(), pid);
@@ -184,14 +231,22 @@ async fn launch_llama(
                 endpoint: llamacpp::endpoint(port),
             })
         }
-        Err(true) => Err(format!(
-            "Il motore llama.cpp si è fermato subito. {}",
-            tail.summary(None)
-        )),
-        Err(false) => Err(format!(
+        Err(true) => {
+            let why = format!(
+                "Il motore llama.cpp si è fermato subito. {}",
+                tail.summary(None)
+            );
+            // Se è stato chi usa l'app a fermarlo, non si riparte.
+            Err(if server.killed() {
+                Failure::Other(why)
+            } else {
+                Failure::Crashed(why)
+            })
+        }
+        Err(false) => Err(Failure::Other(format!(
             "Il motore llama.cpp non risponde dopo 2 minuti. {}",
             tail.summary(None)
-        )),
+        ))),
     }
 }
 

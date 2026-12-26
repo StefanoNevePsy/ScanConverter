@@ -157,7 +157,7 @@ fn argomenti_llama_e_file_divisi() {
         mmproj: Some("p".into()),
         template: Some("t".into()),
     };
-    let a = llamacpp::server_args(&files, 11501, 16384);
+    let a = llamacpp::server_args(&files, 11501, 16384, false);
     assert!(["--mmproj", "--jinja", "127.0.0.1", "--chat-template-file"]
         .iter()
         .all(|x| a.iter().any(|y| y == x)));

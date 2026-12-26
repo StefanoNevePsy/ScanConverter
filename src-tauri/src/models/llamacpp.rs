@@ -92,7 +92,8 @@ pub fn endpoint(port: u16) -> String {
     format!("http://127.0.0.1:{port}/v1/chat/completions")
 }
 
-pub fn server_args(files: &ModelFiles, port: u16, ctx: u32) -> Vec<String> {
+/// Con `cpu` la scheda grafica non si usa: ultima possibilità se il motore vi si blocca.
+pub fn server_args(files: &ModelFiles, port: u16, ctx: u32, cpu: bool) -> Vec<String> {
     let text = |p: &Path| p.to_string_lossy().into_owned();
     let mut args: Vec<String> = vec![
         "-m".into(),
@@ -104,8 +105,14 @@ pub fn server_args(files: &ModelFiles, port: u16, ctx: u32) -> Vec<String> {
         "-c".into(),
         ctx.to_string(),
         "-ngl".into(),
-        "99".into(),
+        if cpu { "0" } else { "99" }.into(),
     ];
+    if cpu {
+        args.extend(["--device".into(), "none".into()]);
+        if files.mmproj.is_some() {
+            args.push("--no-mmproj-offload".into());
+        }
+    }
     if let Some(p) = &files.mmproj {
         args.extend(["--mmproj".into(), text(p)]);
     }
