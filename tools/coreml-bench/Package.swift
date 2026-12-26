@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "coreml-bench",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS("15.0")],
     targets: [
         .executableTarget(name: "coreml-bench", path: "Sources/coreml-bench")
     ]

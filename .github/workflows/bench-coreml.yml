@@ -53,6 +53,30 @@ jobs:
           compression-level: 1
           retention-days: 7
 
+  # I modelli fra le Releases: servono a compila.sh, per chi compila sul proprio Mac.
+  pubblica-modelli:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[coreml-modelli]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: pronti
+        run: |
+          run=$(gh api "repos/$GH_REPO/actions/artifacts?name=coreml-modelli&per_page=10" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: coreml-modelli
+          run-id: ${{ steps.pronti.outputs.run }}
+          github-token: ${{ github.token }}
+      - run: |
+          tar -tf modelli.tar | grep -q '^refs/manifest.json$'
+          gh release view prova-coreml >/dev/null 2>&1 || gh release create prova-coreml --prerelease --latest=false \
+            --title "Prova Core ML (programma di misura)" --notes "Non è l'app: serve solo a misurare velocità e consumi. Istruzioni in tools/coreml-bench/README.md."
+          gh release upload prova-coreml modelli.tar --clobber
+
   mac:
     needs: modelli
     if: ${{ !cancelled() && (needs.modelli.result == 'success' || contains(github.event.head_commit.message, '[coreml-mac]')) }}

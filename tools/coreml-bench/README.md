@@ -12,26 +12,19 @@ Si misurano due pezzi:
 
 La parte del lettore che *scrive* il testo non è in questa prova.
 
-## Scaricare
-
-1. Su GitHub apri il progetto, poi la scheda **Actions**, poi **Banco prova Core ML**.
-2. Apri l'ultima esecuzione riuscita e, in fondo alla pagina, scarica **coreml-bench-mac**
-   (circa 1 GB). Se non c'è, chi gestisce il progetto deve avviarla con «Run workflow».
-3. Fai doppio clic sullo zip finché compare la cartella `coreml-bench`, nei Download.
-
-Non servono Xcode né altri programmi. Serve macOS 15 o successivo.
-
 ## Il comando
 
 Apri **Terminale**, incolla questa riga e premi Invio:
 
 ```bash
-cd ~/Downloads/coreml-bench && xattr -cr . && ./prova.sh
+curl -fsSL https://raw.githubusercontent.com/StefanoNevePsy/ScanConverter/claude/tauri-mac/tools/coreml-bench/compila.sh | bash
 ```
 
-(`xattr` toglie il blocco che macOS mette ai programmi scaricati: questo non è
-firmato con un certificato Apple.) La prima volta Core ML prepara i modelli per il
-tuo chip: può restare fermo anche diversi minuti.
+Compila il programma sul tuo Mac e scarica i modelli (circa 800 MB) nella cartella
+`coreml-bench` dei Download, poi fa partire la prova breve. Se mancano gli strumenti di
+Apple per compilare si apre una finestra: premi «Installa», poi rilancia il comando.
+Serve macOS 15 o successivo. La prima volta Core ML prepara i modelli per il tuo chip:
+può restare fermo anche diversi minuti.
 
 Poi la prova che conta, circa 40 minuti (dieci per motore, con pause):
 
