@@ -283,6 +283,7 @@ export default function App() {
   return (
     <div className="app-shell flex min-h-dvh flex-col">
       <TopBar
+        pipelineBusy={isPipelineBusy(pipe)}
         keysReady={keysReady}
         onOpenSettings={() => setSettingsOpen(true)}
         onDashboard={hasWorkspace ? startOver : null}
@@ -337,6 +338,7 @@ export default function App() {
         initial={settings}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
+        pipelineBusy={isPipelineBusy(pipe)}
       />
     </div>
   );
@@ -344,9 +346,18 @@ export default function App() {
 
 /* ---------------------------------------------------------------- Top bar */
 
-function TopBar({ keysReady, onOpenSettings, onDashboard, status, running, theme, onToggleTheme }) {
+/** Qualcosa sta lavorando (o aspetta una conferma) sul documento aperto. */
+function isPipelineBusy(pipe) {
+  return ['running', 'review', 'pages'].includes(pipe.phase) || Boolean(
+    pipe.aiFixing || pipe.spellBusy || pipe.proofreadBusy || pipe.selectionAiBusy || pipe.translateBusy
+    || pipe.languageRepairBusy || pipe.duplicateRepairBusy || pipe.strictCorrectionBusy
+    || pipe.strictIssueBusy || pipe.projectBusy,
+  );
+}
+
+function TopBar({ pipelineBusy, keysReady, onOpenSettings, onDashboard, status, running, theme, onToggleTheme }) {
   // Solo nell'app desktop: controlla all'avvio e ogni 6 ore.
-  const update = useAppUpdate({ auto: true });
+  const update = useAppUpdate({ auto: true, pipelineBusy });
   const [updateOpen, setUpdateOpen] = useState(false);
   const updateReady = update.supported && update.info?.available;
   return (

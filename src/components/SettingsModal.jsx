@@ -18,9 +18,9 @@ import { IconX, IconEye, IconEyeOff, IconSpinner, IconRefresh } from './Icons.js
  * localStorage del browser. Il modale è giustificato qui: è una superficie di
  * configurazione, non un'interruzione del task.
  */
-export default function SettingsModal({ open, initial, onClose, onSave }) {
+export default function SettingsModal({ open, initial, onClose, onSave, pipelineBusy = false }) {
   const [form, setForm] = useState(initial);
-  const appUpdate = useAppUpdate();
+  const appUpdate = useAppUpdate({ pipelineBusy });
   const [updateOpen, setUpdateOpen] = useState(false);
   const [showNvidia, setShowNvidia] = useState(false);
   const [showGoogle, setShowGoogle] = useState(false);

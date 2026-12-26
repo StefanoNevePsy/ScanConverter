@@ -29,6 +29,8 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('stream');
+const { pickUpdateAsset, isTauriAsset } = require('./update-asset.cjs');
+const { createExporter } = require('./migration-export.cjs');
 
 // La dist buildata è impacchettata accanto a questo file (vedi "files" in
 // package.json → electron-builder). In sviluppo (`electron .`) è ../dist.
@@ -515,23 +517,6 @@ function compareVersions(a, b) {
   return 0;
 }
 
-function pickUpdateAsset(assets) {
-  const list = Array.isArray(assets) ? assets : [];
-  let found = null;
-  if (process.platform === 'win32') {
-    found = list.find((a) => /^ScanConverter-Setup-.*\.exe$/i.test(a.name))
-      || list.find((a) => /setup.*\.exe$/i.test(a.name));
-  } else if (process.platform === 'darwin') {
-    const zips = list.filter((a) => /\.zip$/i.test(a.name) && /mac/i.test(a.name));
-    found = zips.find((a) => a.name.includes(`-${process.arch}-`))
-      || zips[0]
-      || list.find((a) => /\.zip$/i.test(a.name));
-  }
-  return found
-    ? { name: found.name, url: found.browser_download_url, size: Number(found.size) || 0 }
-    : null;
-}
-
 async function checkForUpdate() {
   const current = app.getVersion();
   if (!app.isPackaged) return { available: false, dev: true, current };
@@ -572,8 +557,21 @@ async function checkForUpdate() {
   }
 }
 
+let downloadedUpdate = null;
+let exporter = null;
+
+function documentExporter() {
+  exporter ||= createExporter({ userData: app.getPath('userData'), appVersion: app.getVersion() });
+  return exporter;
+}
+
 async function downloadUpdate(asset, onProgress) {
   const dir = path.join(app.getPath('temp'), 'scanconverter-update');
+  // Dopo la copia dei documenti si ripassa di qui: il file è già scaricato.
+  if (downloadedUpdate?.url === asset.url && asset.size > 0
+    && fs.existsSync(downloadedUpdate.file) && fs.statSync(downloadedUpdate.file).size === asset.size) {
+    return downloadedUpdate;
+  }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, path.basename(asset.name));
@@ -602,7 +600,8 @@ async function downloadUpdate(asset, onProgress) {
     throw error;
   }
   onProgress({ pct: 100, received, total: total || received });
-  return { dir, file };
+  downloadedUpdate = { dir, file, url: asset.url };
+  return downloadedUpdate;
 }
 
 function execFileAsync(cmd, args) {
@@ -623,11 +622,13 @@ async function installUpdateWindows(file) {
   setTimeout(() => app.quit(), 300);
 }
 
-async function installUpdateMac(dir, zipFile) {
+async function installUpdateMac(dir, archive) {
   const { spawn } = require('child_process');
   const extracted = path.join(dir, 'app');
+  fs.rmSync(extracted, { recursive: true, force: true });
   fs.mkdirSync(extracted, { recursive: true });
-  await execFileAsync('/usr/bin/ditto', ['-x', '-k', zipFile, extracted]);
+  if (/\.tar\.gz$/i.test(archive)) await execFileAsync('/usr/bin/tar', ['-xzf', archive, '-C', extracted]);
+  else await execFileAsync('/usr/bin/ditto', ['-x', '-k', archive, extracted]);
   const newApp = fs.readdirSync(extracted).find((name) => name.endsWith('.app'));
   if (!newApp) throw new Error('Nel pacchetto scaricato non c’è nessuna app.');
   const newAppPath = path.join(extracted, newApp);
@@ -665,7 +666,7 @@ async function installUpdateMac(dir, zipFile) {
 
 let updateInstalling = false;
 
-async function installUpdate(event) {
+async function installUpdate(event, request) {
   if (updateInstalling) return { ok: false, error: 'Aggiornamento già in corso.' };
   updateInstalling = true;
   try {
@@ -680,6 +681,14 @@ async function installUpdate(event) {
       downloaded = await downloadUpdate(info.asset, send);
     } catch (error) {
       return { ok: false, error: `Download non riuscito: ${error.message}` };
+    }
+    // La nuova app non vede i documenti di questa: senza una copia appena
+    // scritta e verificata non si installa.
+    if (process.platform === 'darwin' && isTauriAsset(info.asset.name)
+      // `copied`: la copia è di QUESTO tentativo, non di uno fallito prima
+      // (nel frattempo i documenti possono essere cambiati).
+      && !(request?.copied && documentExporter().consumeFresh())) {
+      return { ok: false, needsExport: true, error: 'Prima vanno copiati i documenti. Non è stato modificato nulla.' };
     }
     try {
       if (process.platform === 'win32') await installUpdateWindows(downloaded.file);
@@ -699,10 +708,23 @@ function registerDesktopIpc() {
     assertTrustedRenderer(event);
     return checkForUpdate();
   });
-  ipcMain.handle('desktop:update:install', async (event) => {
+  ipcMain.handle('desktop:update:install', async (event, request) => {
     assertTrustedRenderer(event);
-    return installUpdate(event);
+    return installUpdate(event, request);
   });
+
+  const migration = (channel, run) => ipcMain.handle(`desktop:migration:${channel}`, async (event, request) => {
+    assertTrustedRenderer(event);
+    try {
+      return await run(documentExporter(), request);
+    } catch (error) {
+      return { ok: false, error: error.code === 'ENOSPC' ? 'Il disco si è riempito durante la copia.' : error.message };
+    }
+  });
+  migration('begin', (x, request) => x.begin(request));
+  migration('write', (x, request) => x.write(request));
+  migration('finish', (x, request) => x.finish(request));
+  migration('abort', (x) => x.abort());
 
   ipcMain.handle('desktop:apple:respond', async (event, request) => {
     assertTrustedRenderer(event);

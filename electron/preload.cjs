@@ -34,8 +34,12 @@ contextBridge.exposeInMainWorld('scanConverterDesktop', Object.freeze({
     ipcRenderer.on('desktop:llamacpp:progress', listener);
     return () => ipcRenderer.removeListener('desktop:llamacpp:progress', listener);
   },
+  migrationBegin: (request) => ipcRenderer.invoke('desktop:migration:begin', request),
+  migrationWrite: (request) => ipcRenderer.invoke('desktop:migration:write', request),
+  migrationFinish: (request) => ipcRenderer.invoke('desktop:migration:finish', request),
+  migrationAbort: () => ipcRenderer.invoke('desktop:migration:abort'),
   updateCheck: () => ipcRenderer.invoke('desktop:update:check'),
-  updateInstall: () => ipcRenderer.invoke('desktop:update:install'),
+  updateInstall: (request) => ipcRenderer.invoke('desktop:update:install', request),
   onUpdateProgress: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('desktop:update:progress', listener);

@@ -11,10 +11,13 @@ import '@fontsource/libre-franklin/latin-700.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
+import MigrationGate from './components/MigrationNotice.jsx';
 import './index.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <MigrationGate>
+      <App />
+    </MigrationGate>
   </StrictMode>,
 );

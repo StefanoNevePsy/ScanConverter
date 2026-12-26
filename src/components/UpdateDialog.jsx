@@ -1,9 +1,13 @@
 import { IconX, IconSpinner } from './Icons.jsx';
+import { BUSY_MESSAGE, needsCopy } from '../hooks/useAppUpdate.js';
 
 /** Conferma dell'aggiornamento: versione, note, avanzamento del download. */
 export default function UpdateDialog({ update, onClose }) {
   const { info, phase, progress, error, install } = update;
-  const downloading = phase === 'downloading';
+  const copying = phase === 'copying';
+  const downloading = phase === 'downloading' || copying;
+  const migrating = needsCopy(info);
+  const blocked = migrating && update.pipelineBusy;
   const pct = Math.round(progress.pct || 0);
 
   return (
@@ -45,13 +49,22 @@ export default function UpdateDialog({ update, onClose }) {
           </p>
         )}
 
+        {migrating && (
+          <p className="text-xs leading-relaxed text-ink">
+            Durante questo aggiornamento i tuoi documenti e le impostazioni vengono copiati nella nuova versione.
+          </p>
+        )}
+        {blocked && <p role="alert" className="text-xs text-danger">{BUSY_MESSAGE}</p>}
+
         {downloading && (
           <div aria-live="polite">
             <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
               <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
             </div>
             <p className="mt-1.5 text-xs text-muted">
-              {pct >= 100 ? 'Installazione in corso, l’app si riavvierà da sola…' : `Download… ${pct}%`}
+              {copying
+                ? `Copia dei documenti… ${pct}%`
+                : pct >= 100 ? 'Installazione in corso, l’app si riavvierà da sola…' : `Download… ${pct}%`}
             </p>
           </div>
         )}
@@ -62,7 +75,7 @@ export default function UpdateDialog({ update, onClose }) {
           <button type="button" className="button-secondary" onClick={onClose} disabled={downloading}>
             Più tardi
           </button>
-          <button type="button" className="button-primary" onClick={install} disabled={downloading}>
+          <button type="button" className="button-primary" onClick={install} disabled={downloading || blocked}>
             {downloading && <IconSpinner width={14} height={14} />}
             Aggiorna e riavvia
           </button>
