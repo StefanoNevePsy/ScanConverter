@@ -79,7 +79,7 @@ export function regionToBlock(region, plan, text) {
   let body = plan.type === 'Table' ? htmlTableToMarkdown(text) : joinRegionLines(text, plan.type);
   if (!body) return null;
   let { type } = plan;
-  if ((type === 'Title' || type === 'Section-header') && (AUTHORS_RE.test(body) || !readsLikeHeading(body))) type = 'Text';
+  if ((type === 'Title' || type === 'Section-header') && (AUTHORS_RE.test(body) || !readsLikeHeading(body, type === 'Title' ? 240 : 130))) type = 'Text';
   if (type === 'Formula' && !/^\$/.test(body)) body = `$$${body}$$`;
   return { ...base, type, text: body };
 }

@@ -114,7 +114,7 @@ export function parseLayoutOutput(data, rows, width, height, { queries, before, 
     if (bbox.xmax - bbox.xmin < 0.005 || bbox.ymax - bbox.ymin < 0.003) continue;
     regions.push({ label, score, bbox, query: queries ? Number(queries[r]) : r });
   }
-  const kept = dropNested(regions.filter((r) => r.score >= threshold));
+  const kept = dropNested(wholeScales(regions).filter((r) => r.score >= threshold));
   // Testatina per il modello, ma con il dubbio che sia un titolo: lo si tiene a mente.
   for (const r of kept) {
     r.maybeTitle = r.label === 'header'
@@ -131,6 +131,25 @@ export function parseLayoutOutput(data, rows, width, height, { queries, before, 
     .map(({ label, score, bbox, maybeTitle }, order) => ({ label, score, bbox, order, ...(maybeTitle && { maybeTitle }) }));
 }
 
+/**
+ * Una scala («0% 10% … 100%») arriva come una fascia incerta e tante caselle
+ * più sicure, che da sole diventerebbero tanti paragrafi: vince la fascia.
+ */
+function wholeScales(regions) {
+  const isBand = ({ label, bbox }) => (label === 'text' || label === 'table')
+    && bbox.ymax - bbox.ymin < 0.035 && bbox.xmax - bbox.xmin > 0.3;
+  const cellsOf = (band) => regions.filter((r) => r.bbox.xmax - r.bbox.xmin < 0.2 * (band.bbox.xmax - band.bbox.xmin)
+    && overlapOf(r.bbox, band.bbox) > 0.75 * areaOf(r.bbox));
+  const bands = regions.filter((r) => isBand(r) && dropNested(cellsOf(r)).length >= 4);
+  if (!bands.length) return regions;
+  const cells = new Set(bands.flatMap(cellsOf));
+  // Fra più fasce sulla stessa riga la più larga: non taglia la prima e l'ultima casella.
+  const width = (r) => r.bbox.xmax - r.bbox.xmin;
+  return regions
+    .filter((r) => !cells.has(r))
+    .map((r) => (bands.includes(r) ? { ...r, label: 'table', score: 1 + width(r) } : r));
+}
+
 /** Toglie doppioni e zone annidate, così nessuna riga viene letta due volte. */
 export function dropNested(regions) {
   const kept = [];
@@ -140,7 +159,7 @@ export function dropNested(regions) {
       const inter = overlapOf(k.bbox, current.bbox);
       const small = Math.min(areaOf(k.bbox), areaOf(current.bbox));
       if (iou(k.bbox, current.bbox) > 0.7) current = null;
-      else if (small && inter / small > 0.75) {
+      else if (small && inter / small > 0.6) {
         // Annidata nella più sicura: già letta. Se invece CONTIENE quella più
         // sicura (un paragrafo col suo titolo), le resta la parte libera.
         current = areaOf(current.bbox) <= areaOf(k.bbox) ? null : cutAway(current, k.bbox);
@@ -272,10 +291,10 @@ export function cleanReaderText(text) {
 }
 
 /** Un titolo non è un periodo: così lungo, o chiuso da una virgola, è testo. */
-export function readsLikeHeading(text) {
+export function readsLikeHeading(text, longest = 130) {
   const t = String(text || '').trim();
   if ((t.match(/=/g) || []).length > 2) return false; // «0= Per niente 1= Un po’…» è una legenda
-  return t.length <= 130 && !/[,;]$/.test(t) && !(t.length > 70 && /[.?]$/.test(t)) && !/^(?:[-–•✓☐]|\p{Ll})/u.test(t);
+  return t.length <= longest && !/[,;]$/.test(t) && !(t.length > 70 && /[.?]$/.test(t) && longest === 130) && !/^(?:[-–•✓☐]|\p{Ll})/u.test(t);
 }
 
 const STARTS_ENTRY = /^(?:[-–•·*✓☐☒→]\s*(?=\S)|\d{1,3}(?:[.)]\s+|-\s+(?=\p{L}))|[a-z]\)\s+|S[IÌ]\s+NO\b)/u;

@@ -43,6 +43,18 @@ test('zone annidate: niente viene letto due volte e niente si perde', () => {
   assert.equal(parseLayoutOutput(inner, 2, 1600, 1000).length, 1);
 });
 
+test('una scala vista a caselle resta una riga sola', () => {
+  const cells = Array.from({ length: 9 }, (_, i) => row('text', 0.5, 200 + i * 130, 160, 250 + i * 130, 175));
+  const rows = [...cells, row('text', 0.38, 190, 158, 1400, 178), row('text', 0.9, 100, 80, 1500, 140)];
+  const regions = parseLayoutOutput(rows.flat(), rows.length, 1600, 1000);
+  assert.deepEqual(regions.map((r) => r.label), ['text', 'table']);
+});
+
+test('titolo centrato su più righe', () => {
+  const title = 'RIVALUTAZIONE traccia di lavoro da utilizzare per rivalutare il ricordo con il protocollo standard successivamente a SEDUTA COMPLETA (target chiuso in seduta precedente)';
+  assert.equal(regionToBlock({ bbox: {}, order: 0 }, { type: 'Title', action: 'read', task: 'text' }, title).type, 'Title');
+});
+
 test('il margine del ritaglio non prende mezze righe delle zone vicine', () => {
   const zone = (xmin, ymin, xmax, ymax) => ({ bbox: { xmin, ymin, xmax, ymax } });
   const above = zone(0.1, 0.1, 0.9, 0.2);
