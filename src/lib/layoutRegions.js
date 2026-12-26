@@ -261,8 +261,39 @@ function isTitleInHeaderPlace(region, all) {
 
 const SYMBOLS = {
   bullet: '•', cdot: '·', square: '☐', Box: '☐', checkmark: '✓', boxtimes: '☒', rightarrow: '→', to: '→',
-  longrightarrow: '→', leftarrow: '←', leq: '≤', geq: '≥', times: '×', pm: '±', ldots: '…', dots: '…', cdots: '…',
+  longrightarrow: '→', geqslant: '≥', leqslant: '≤', neq: '≠', approx: '≈', circ: '°', leftarrow: '←', leq: '≤', geq: '≥', times: '×', pm: '±', ldots: '…', dots: '…', cdots: '…',
 };
+
+const SUPERSCRIPT = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+
+/**
+ * Il lettore scrive come formula anche ciò che è testo: il numero di una nota
+ * «\\(^{2}\\)», «\\(\\geqslant 4\\)», una frase sottolineata. Le formule vere, con
+ * le loro variabili, restano formule.
+ */
+function plainMath(all, inner) {
+  if (!/[\\^]/.test(inner)) return all;
+  let t = inner;
+  let words = '';
+  for (let prev = ''; prev !== t;) {
+    prev = t;
+    t = t.replace(/\\(?:text|textbf|textit|mathrm|mathbf|underline)\s*\{([^{}]*)\}/g, (_, body) => { words += body; return body; });
+  }
+  t = t
+    .replace(/(\d)\s*\\circ\s*(?=\d)/g, '$1 o ') // «1 o 2» con la o scambiata per un cerchietto
+    .replace(/\^\s*\{?\s*(\\circ|\d+)\s*\}?/g, (_, v) => (v === '\\circ' ? '°' : [...v].map((d) => SUPERSCRIPT[d]).join('')))
+    .replace(/\\([A-Za-z]+)/g, (cmd, name) => SYMBOLS[name] || cmd);
+  if (/[\\{}^_]/.test(t)) return all;
+  return words || !/\p{L}/u.test(t) ? t.trim() : all;
+}
+
+/** Virgolette con uno spazio di troppo all'interno: in stampa si girerebbero al contrario. */
+function tightQuotes(text) {
+  return text.split('\n').map((line) => {
+    if ((line.match(/[“”"]/g) || []).length % 2) return line;
+    return line.replace(/(^|[\s([\-–→>])[“”"]([^“”"]*)[“”"](?=$|[\s)\].,;:!?])/g, (all, before, body) => (body.trim() ? `${before}"${body.trim()}"` : all));
+  }).join('\n');
+}
 
 /**
  * Toglie dal testo letto ciò che sulla pagina non c'è: finti marcatori e
@@ -274,7 +305,8 @@ export function cleanReaderText(text) {
     .replace(/<\|[^|>]*\|>/g, '')
     .replace(/<figure[\s>][\s\S]*?(?:<\/figure>|$)/gi, '')
     .replace(/<\/?(?:div|span|center|p|figcaption|img)\b[^>]*>/gi, '')
-    .replace(/(?:\\\(|\$)\s*\\([A-Za-z]+)\s*(?:\\\)|\$)/g, (all, name) => SYMBOLS[name] || all)
+    .replace(/\\\((.+?)\\\)/g, plainMath)
+    .replace(/(?<![\\$])\$([^$\n]+)\$(?!\$)/g, plainMath)
     .split('\n')
     .filter((l) => !/^\s*#{0,6}\s*(?:Table|Figure|Image|Chart)\s*[-–:].*\bType:\s*\w+/i.test(l))
     .filter((l) => !/^\s*```/.test(l));
@@ -323,7 +355,7 @@ export function joinRegionLines(text, type) {
     else if (/[\p{L}]-$/u.test(prev) && /^[\p{Ll}]/u.test(line)) out[out.length - 1] = prev.slice(0, -1) + line;
     else out[out.length - 1] = `${prev} ${line}`;
   });
-  return out.join('\n').replace(/[ \t]{2,}/g, ' ').trim();
+  return tightQuotes(out.join('\n').replace(/[ \t]{2,}/g, ' ').trim());
 }
 
 /** Ritaglio con un po' di margine: le lettere ai bordi non vanno tagliate. */

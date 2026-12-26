@@ -579,7 +579,11 @@ export function inlineMarkdownToTypst(text) {
   s = s.replace(/_([^_\n]+)_/g, (_, x) => hold(`_${escapePlain(x)}_`));
   s = s.replace(/\*([^*\n]+)\*/g, (_, x) => hold(`_${escapePlain(x)}_`));
   s = escapePlain(s);
-  return s.replace(/\uE000(\d+)\uE001/g, (_, n) => slots[Number(n)] || '');
+  // Dopo un comando, «(», «[» e «.» sarebbero letti come suoi argomenti: «;» lo chiude.
+  return s.replace(/\uE000(\d+)\uE001(?=(\\?[([]|\.\p{L})?)/gu, (_, n, next) => {
+    const rendered = slots[Number(n)] || '';
+    return next && rendered.startsWith('#') ? `${rendered};` : rendered;
+  });
 }
 
 function figureBlock(block) {

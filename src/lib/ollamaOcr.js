@@ -134,7 +134,7 @@ export async function ollamaRecognize({ endpoint, model, imageDataUrl, task = 't
             ],
           },
         ],
-        max_tokens: task === 'page' ? 4096 : 2048,
+        max_tokens: 4096,
       }),
       signal,
     });

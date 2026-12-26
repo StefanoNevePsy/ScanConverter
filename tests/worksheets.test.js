@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { findRules, insertByPosition, missedLines, onlyRules, writingLines } from '../src/lib/pageInk.js';
 import { pairColumns } from '../src/lib/pairedColumns.js';
 import { applyAreasToBlocks, paintAreas, AREA_IGNORE, AREA_IMAGE } from '../src/lib/pageAreas.js';
-import { joinRegionLines } from '../src/lib/layoutRegions.js';
+import { cleanReaderText, joinRegionLines } from '../src/lib/layoutRegions.js';
 import { completeRegions } from '../src/lib/layoutOcr.js';
-import { levelBullets, levelNumberedItems, levelSiblingTitles } from '../src/lib/levelBlocks.js';
+import { levelBullets, levelLists, levelNumberedItems, levelSiblingTitles } from '../src/lib/levelBlocks.js';
 import { buildStrictDocument } from '../src/lib/strict.js';
 import { assemblePage, makeFigureCounter } from '../src/lib/assemble.js';
 
@@ -166,4 +166,26 @@ test('le domande numerate restano tutte testo; i capitoli numerati restano titol
   assert.deepEqual(levelNumberedItems(quiz).map((x) => x.type), ['Text', 'Text', 'Text']);
   const book = [b('Section-header', '1. Introduzione'), b('Text', 'Prosa.'), b('Section-header', '2. Metodo')];
   assert.deepEqual(levelNumberedItems(book).map((x) => x.type), ['Section-header', 'Text', 'Section-header']);
+});
+
+test('una parentesi dopo uno spazio da compilare o un apice resta testo', () => {
+  const { body } = buildStrictDocument('Cosa ne dice di fare ______(un esempio) e poi² (ecc.) e²(altro)');
+  assert.match(body, /0\.6pt\)\);\(un esempio\)/);
+  assert.match(body, /#super\[2\];\(altro\)/);
+});
+
+test('testo scritto come formula torna testo, le formule restano', () => {
+  assert.equal(cleanReaderText(String.raw`\(^{2}\)Shapiro, F.`), '²Shapiro, F.');
+  assert.equal(cleanReaderText(String.raw`punteggio \(\geqslant 4\) e $\mathrm{0,1\circ2}$`), 'punteggio ≥ 4 e 0,1 o 2');
+  assert.equal(cleanReaderText(String.raw`\(\underline{\text{Behavioural Psychotherapy 21, 157-160.}}\)`), 'Behavioural Psychotherapy 21, 157-160.');
+  for (const same of [String.raw`$x^{2} + y$`, String.raw`\(\frac{a}{b}\)`, 'costa $5, poi $6']) assert.equal(cleanReaderText(same), same);
+});
+
+test('virgolette, elenchi col trattino e pallini vuoti', () => {
+  assert.equal(joinRegionLines('Se 0 "stia sul ricordo " dare 1 Set e "poi"', 'Text'), 'Se 0 "stia sul ricordo" dare 1 Set e "poi"');
+  assert.equal(joinRegionLines('un 5" e basta', 'Text'), 'un 5" e basta');
+  const t = (text) => ({ type: 'Text', text });
+  assert.deepEqual(levelLists([t('1- uno'), t('2- due'), t('3- tre'), t('o Primi traumi'), t('o Situazioni')]).map((b) => b.text),
+    ['1. uno', '2. due', '3. tre', '• Primi traumi', '• Situazioni']);
+  assert.deepEqual(levelLists([t('25- anni'), t('o Maria')]).map((b) => b.text), ['25- anni', 'o Maria']);
 });

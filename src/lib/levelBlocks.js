@@ -50,7 +50,7 @@ export function levelSiblingTitles(blocks) {
     for (const shape of titleShapes(b.text)) counts.set(shape, (counts.get(shape) || 0) + 1);
   }
   return blocks.map((b) => {
-    if (b.type !== 'Text' || b.text.includes('\n') || !readsLikeHeading(b.text)) return b;
+    if (!['Text', 'Caption'].includes(b.type) || b.text.includes('\n') || !readsLikeHeading(b.text)) return b;
     return titleShapes(b.text).some((shape) => counts.get(shape) > 1) ? { ...b, type: 'Section-header' } : b;
   });
 }
@@ -88,6 +88,27 @@ export function levelBullets(blocks) {
   return out;
 }
 
+const DASHED = /^(\d{1,2})-\s+(?=[\p{L}«“"])/u;
+const HOLLOW = /^o\s+(?=\p{Lu})/gmu;
+
+/**
+ * «1- … 2- … 3- …» è un elenco numerato; la «o» davanti a più righe che
+ * cominciano con la maiuscola è il pallino vuoto di Word.
+ */
+export function levelLists(blocks) {
+  const isText = (b) => b.type === 'Text';
+  const numbers = new Set(blocks.filter(isText).map((b) => Number((b.text.match(DASHED) || [])[1])));
+  const dashed = numbers.has(1) && numbers.has(2) && numbers.has(3);
+  const hollow = blocks.filter(isText).reduce((n, b) => n + (b.text.match(HOLLOW) || []).length, 0) > 1;
+  return blocks.map((b) => {
+    if (!isText(b)) return b;
+    let { text } = b;
+    if (dashed) text = text.split('\n').map((l) => l.replace(DASHED, '$1. ')).join('\n');
+    if (hollow) text = text.replace(HOLLOW, '• ');
+    return text === b.text ? b : { ...b, text };
+  });
+}
+
 export function levelBlocks(blocks) {
-  return levelBullets(levelSiblingTitles(levelNumberedItems(blocks)));
+  return levelLists(levelBullets(levelSiblingTitles(levelNumberedItems(blocks))));
 }
