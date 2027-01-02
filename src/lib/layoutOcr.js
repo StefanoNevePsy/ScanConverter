@@ -112,10 +112,11 @@ export function completeRegions(regions, { gray, w, h }) {
  * @param {(msg:string)=>void} [p.onDetail]
  * @param {AbortSignal} [p.signal]
  * @param {boolean} [p.skipEnsure]  non scaricare nulla su Ollama (llama.cpp)
+ * @param {boolean} [p.fast]        lettura veloce: ritagli più piccoli
  * @param {string} [p.serverLabel]  nome del motore nei messaggi d'errore
  * @returns {Promise<Array<{type:string,bbox:object,text:string,order:number}>>}
  */
-export async function layoutOcrBlocks({ imageDataUrl, endpoint, model, onDetail, signal, skipEnsure = false, serverLabel }) {
+export async function layoutOcrBlocks({ imageDataUrl, endpoint, model, onDetail, signal, skipEnsure = false, fast = false, serverLabel }) {
   if (!skipEnsure) {
     await ensureOllamaModel({
       endpoint,
@@ -139,7 +140,7 @@ export async function layoutOcrBlocks({ imageDataUrl, endpoint, model, onDetail,
     if (signal?.aborted) throw new DOMException('Annullato', 'AbortError');
     if (plan.action === 'keep' || plan.action === 'lines') return regionToBlock(region, plan, '');
     const { box, hide } = cropPlan(region, regions);
-    const crop = cropMasked(img, box, hide);
+    const crop = cropMasked(img, box, hide, fast);
     // Niente inchiostro, niente lettura: su un riquadro vuoto il lettore inventa.
     if (!crop) return null;
     const text = await ollamaRecognize({

@@ -1457,7 +1457,7 @@ export function usePipeline(settings) {
                         serverLabel: LLAMACPP_LABEL,
                       };
                       try {
-                        return await (settings.paddleLayout !== false ? layoutOcrBlocks(common) : ollamaOcrBlocks(common));
+                        return await (settings.paddleLayout !== false ? layoutOcrBlocks({ ...common, fast: settings.fastReading === true }) : ollamaOcrBlocks(common));
                       } finally {
                         release();
                       }
@@ -1465,6 +1465,7 @@ export function usePipeline(settings) {
                     return (
                     settings.paddleMode === 'ollama' && settings.paddleLayout !== false
                       ? layoutOcrBlocks({
+                          fast: settings.fastReading === true,
                           endpoint: settings.localEndpoint,
                           model: settings.paddleOllamaModel,
                           imageDataUrl: dataUrl,

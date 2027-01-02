@@ -198,7 +198,31 @@ function LlamacppFields({ form, set, bridge }) {
           </span>
         </span>
       </label>
+      <FastReading form={form} set={set} />
     </>
+  );
+}
+
+/** Vale solo quando le zone si leggono una per una: i ritagli si rimpiccioliscono lì. */
+function FastReading({ form, set }) {
+  if (form.paddleLayout === false) return null;
+  return (
+    <label className="flex cursor-pointer items-start gap-3">
+      <input
+        type="checkbox"
+        checked={form.fastReading === true}
+        onChange={(e) => set('fastReading')({ target: { value: e.target.checked } })}
+        className="mt-0.5 size-4 accent-primary"
+      />
+      <span>
+        <span className="block text-sm font-medium text-ink">Lettura veloce</span>
+        <span className="block text-xs leading-relaxed text-faint">
+          Dà al lettore immagini più piccole: meno attesa e meno calore, ma ogni tanto cambia una
+          parola, un accento o un segno. Adatta a dispense lunghe; per questionari e documenti
+          clinici lasciala spenta. Le scansioni già piccole non cambiano.
+        </span>
+      </span>
+    </label>
   );
 }
 
@@ -249,6 +273,7 @@ function OllamaFields({ form, set, defaults }) {
           </span>
         </span>
       </label>
+      <FastReading form={form} set={set} />
       <div>
         <span className="mb-1.5 block text-sm font-medium text-ink">Modello di lettura</span>
         <span className="mb-2 block text-xs leading-relaxed text-faint">

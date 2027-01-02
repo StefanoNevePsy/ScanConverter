@@ -62,14 +62,25 @@ export function cropToDataUrl(img, bbox, pad = 0.006) {
   return canvas.toDataURL('image/png');
 }
 
+// Lettura veloce: lato lungo della pagina, in pixel, a cui ridurre i ritagli.
+// Guardare un ritaglio costa in proporzione ai suoi pixel; sotto questa misura
+// non si guadagna quasi più, e qualche accento o segno può già cambiare.
+const FAST_SIDE = 2050;
+
+/** Di quanto rimpicciolire i ritagli di una pagina di W × H pixel (mai ingrandire). */
+export function fastScale(W, H) {
+  return Math.min(1, FAST_SIDE / Math.max(W, H, 1));
+}
+
 /**
  * Ritaglio da leggere, con i pezzi di zone vicine coperti dal colore della
  * carta. Restituisce null se nel riquadro non c'è inchiostro.
  * @param {HTMLImageElement} img
  * @param {object} box      riquadro in frazioni di pagina
  * @param {object[]} hide   riquadri da coprire, stesse coordinate
+ * @param {boolean} fast    lettura veloce: ritaglio più piccolo
  */
-export function cropMasked(img, box, hide = []) {
+export function cropMasked(img, box, hide = [], fast = false) {
   const W = img.naturalWidth || img.width;
   const H = img.naturalHeight || img.height;
   const x = Math.round(box.xmin * W);
@@ -91,5 +102,13 @@ export function cropMasked(img, box, hide = []) {
   for (const h of hide) {
     ctx.fillRect(h.xmin * W - x, h.ymin * H - y, (h.xmax - h.xmin) * W, (h.ymax - h.ymin) * H);
   }
-  return canvas.toDataURL('image/png');
+  const scale = fast ? fastScale(W, H) : 1;
+  if (scale === 1) return canvas.toDataURL('image/png');
+  const small = document.createElement('canvas');
+  small.width = Math.max(1, Math.round(canvas.width * scale));
+  small.height = Math.max(1, Math.round(canvas.height * scale));
+  const to = small.getContext('2d');
+  to.imageSmoothingQuality = 'high';
+  to.drawImage(canvas, 0, 0, small.width, small.height);
+  return small.toDataURL('image/png');
 }

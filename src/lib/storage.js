@@ -34,6 +34,7 @@ const KEYS = {
   paddleLlamaModel: 'sc.paddleLlamaModel',
   localRuntime: 'sc.localRuntime',
   paddleLayout: 'sc.paddleLayout',
+  fastReading: 'sc.fastReading',
   docContext: 'sc.docContext',
   sourceLang: 'sc.sourceLang',
   targetLang: 'sc.targetLang',
@@ -110,6 +111,7 @@ export const DEFAULTS = {
   localRuntime: '',
   // Analisi dell'impaginazione (PP-DocLayoutV4 nell'app) prima della lettura.
   paddleLayout: true,
+  fastReading: false,
   // Traduzione (fase separata, mai in sovrascrittura dell'originale).
   sourceLang: 'auto',
   targetLang: 'en',
@@ -299,6 +301,7 @@ export function loadSettings() {
       ? DEFAULTS.paddleOllamaModel
       : read(KEYS.paddleOllamaModel, DEFAULTS.paddleOllamaModel),
     paddleLayout: readBool(KEYS.paddleLayout, DEFAULTS.paddleLayout),
+    fastReading: readBool(KEYS.fastReading, DEFAULTS.fastReading),
     paddleUrl: read(KEYS.paddleUrl, DEFAULTS.paddleUrl),
     paddleToken: read(KEYS.paddleToken),
     paddleLocalEndpoint: read(KEYS.paddleLocalEndpoint, DEFAULTS.paddleLocalEndpoint),
@@ -429,6 +432,7 @@ export function saveSettings(s) {
   write(KEYS.localRuntime, ['llamacpp', 'ollama'].includes(s.localRuntime) ? s.localRuntime : '');
   write(KEYS.paddleOllamaModel, s.paddleOllamaModel?.trim() || DEFAULTS.paddleOllamaModel);
   write(KEYS.paddleLayout, s.paddleLayout === false ? '0' : '1');
+  write(KEYS.fastReading, s.fastReading === true ? '1' : '0');
   write(KEYS.paddleUrl, s.paddleUrl?.trim() || '');
   write(KEYS.paddleToken, s.paddleToken?.trim() || '');
   write(KEYS.paddleLocalEndpoint, s.paddleLocalEndpoint?.trim() || DEFAULTS.paddleLocalEndpoint);
